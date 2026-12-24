@@ -1,5 +1,6 @@
 using System;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using EasyNetQ.Management.Client;
 using EasyNetQ.Management.Client.Model;
@@ -9,7 +10,7 @@ using ConnectorTransports = Iris.Contracts.Brokers.Models.ConnectorTransports;
 
 namespace Iris.Brokers.RabbitMQ
 {
-    public class RabbitMqConnection : IConnection, IHeaderCarrier, ITransportPropertyCarrier, IMessagePeeker, IMessageReceiver, IDeadLetterPeeker, IDeadLetterReceiver, IEndpointInspector
+    public class RabbitMqConnection : IConnection, IHeaderCarrier, ITransportPropertyCarrier, IMessagePeeker, IMessageReceiver, IDeadLetterPeeker, IDeadLetterReceiver, IDeadLetterLocator, IEndpointInspector
     {
         // The RabbitMQ HTTP management API's GET-messages endpoint accepts
         // arbitrary counts; 100 is a sane UI cap.
@@ -34,13 +35,14 @@ namespace Iris.Brokers.RabbitMQ
             // the administrator tag, so a plain management user could not peek, read, inspect or
             // discover anything. The client only ever uses the name to build its request path.
             _vhostRef = new Vhost(_vhost, Tracing: false);
-            _address = client.Endpoint.GetLeftPart(UriPartial.Authority);
+            _address = RabbitMqConnector.AddressFor(client.Endpoint, _vhost);
             _client = client;
             _endpoints = new();
 
-            if (_address.Contains("localhost"))
+            // The host alone, because the address also carries the name of the virtual host.
+            if (client.Endpoint.Host.Contains("localhost"))
                 Name = "Docker";
-            else if (_address.Contains("cloudamqp", StringComparison.OrdinalIgnoreCase))
+            else if (client.Endpoint.Host.Contains("cloudamqp", StringComparison.OrdinalIgnoreCase))
                 Name = "CloudAmpq";
         }
 
@@ -67,7 +69,7 @@ namespace Iris.Brokers.RabbitMQ
 
             var endpoints = queues.Select(x => new EndpointDetails
             {
-                Address = _client.Endpoint.GetLeftPart(UriPartial.Authority),
+                Address = _address,
                 Name = x.Name,
                 Type = "Queue",
                 Provider = Connector.Provider,
@@ -78,7 +80,7 @@ namespace Iris.Brokers.RabbitMQ
 
             endpoints.AddRange(exchanges.Select(x => new EndpointDetails
             {
-                Address = _client.Endpoint.GetLeftPart(UriPartial.Authority),
+                Address = _address,
                 Name = x.Name.Length > 0 ? x.Name : "/",
                 Type = "Exchange",
                 Provider = Connector.Provider,
@@ -182,18 +184,18 @@ namespace Iris.Brokers.RabbitMQ
             };
         }
 
+        public Task<string?> FindDeadLetterQueueAsync(
+            EndpointDetails endpoint, CancellationToken cancellationToken = default)
+            => ResolveDlqNameAsync(endpoint.Name, cancellationToken);
+
         /// <summary>
-        /// Resolves the "dead-letter queue" for a RabbitMQ source queue by:
-        /// (1) reading the source queue's <c>x-dead-letter-exchange</c> argument,
-        /// (2) asking the broker which queues are bound to that exchange, and
-        /// (3) picking the binding whose routing key matches the source queue's
-        /// <c>x-dead-letter-routing-key</c> if set, otherwise the first queue binding.
-        /// Returns <c>null</c> when the source queue has no DLX configured,
-        /// i.e. when dead-lettering is simply not set up for this queue. That's
-        /// a runtime configuration state, not an architectural limitation, and
-        /// is mirrored by the SQS RedrivePolicy path in
-        /// <see cref="Iris.Brokers.Amazon.AmazonSimpleQueueServiceConnection"/>.
+        /// Finds the one queue the broker routes <paramref name="sourceQueueName"/>'s dead letters
+        /// to. Null means dead-lettering is not set up for the queue.
         /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// No queue, or more than one, matches. A receive deletes what it reads, so guessing
+        /// would delete dead letters that belong to another queue.
+        /// </exception>
         private async Task<string?> ResolveDlqNameAsync(
             string sourceQueueName, CancellationToken cancellationToken)
         {
@@ -210,32 +212,109 @@ namespace Iris.Brokers.RabbitMQ
             if (string.IsNullOrWhiteSpace(dlxName))
                 return null;
 
-            string? dlxRoutingKey = null;
-            if (queue.Arguments.TryGetValue("x-dead-letter-routing-key", out var rkValue)
-                && rkValue is not null)
-            {
-                dlxRoutingKey = rkValue.ToString();
-            }
-
-            var bindings = await _client.GetBindingsWithSourceAsync(
-                _vhostRef, dlxName, cancellationToken);
-
-            var queueBindings = bindings
+            var bindings = (await _client.GetBindingsWithSourceAsync(_vhostRef, dlxName, cancellationToken))
                 .Where(b => string.Equals(b.DestinationType, "queue", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            if (queueBindings.Count == 0)
+            if (bindings.Count == 0)
                 return null;
 
-            if (!string.IsNullOrEmpty(dlxRoutingKey))
+            var exchange = await _client.GetExchangeAsync(
+                _vhostRef, dlxName, cancellationToken: cancellationToken);
+            var keys = await DeadLetterRoutingKeysAsync(queue, cancellationToken);
+
+            var targets = bindings
+                .Where(b => keys is null
+                    ? RoutesEverything(exchange.Type, b.RoutingKey)
+                    : keys.Any(key => Routes(exchange.Type, b.RoutingKey, key)))
+                .Select(b => b.Destination)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var bound = bindings.Select(b => b.Destination).Distinct(StringComparer.Ordinal).ToList();
+
+            // With unknown keys, any other queue on the exchange may hold some of the dead letters.
+            if (targets.Count == 1 && (keys is not null || bound.Count == 1))
+                return targets[0];
+
+            throw new InvalidOperationException(
+                $"Iris cannot tell which queue holds the dead letters of '{sourceQueueName}'. "
+                + $"Its dead-letter exchange '{dlxName}' is bound to: {string.Join(", ", bound)}. Read the one you want directly.");
+        }
+
+        // A dead letter keeps the key it was published with unless the queue or its policy sets one.
+        // Null when the queue's bindings do not say what the published keys are.
+        private async Task<IReadOnlyCollection<string>?> DeadLetterRoutingKeysAsync(
+            Queue queue, CancellationToken cancellationToken)
+        {
+            if (queue.Arguments.TryGetValue("x-dead-letter-routing-key", out var key) && key is not null)
+                return [key.ToString() ?? string.Empty];
+
+            if (PolicyRoutingKey(queue) is { } policyKey)
+                return [policyKey];
+
+            var bindings = await _client.GetBindingsForQueueAsync(_vhostRef, queue.Name, cancellationToken);
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var source in bindings.GroupBy(b => b.Source ?? string.Empty))
             {
-                var match = queueBindings.FirstOrDefault(
-                    b => string.Equals(b.RoutingKey, dlxRoutingKey, StringComparison.Ordinal));
-                if (match is not null)
-                    return match.Destination;
+                var sourceKeys = source.Select(b => b.RoutingKey ?? string.Empty).ToList();
+
+                if (source.Key.Length > 0)
+                {
+                    var exchange = await _client.GetExchangeAsync(
+                        _vhostRef, source.Key, cancellationToken: cancellationToken);
+                    if (!sourceKeys.TrueForAll(k => IsPublishedKey(exchange.Type, k)))
+                        return null;
+                }
+
+                keys.UnionWith(sourceKeys);
             }
 
-            return queueBindings[0].Destination;
+            return keys;
+        }
+
+        private static string? PolicyRoutingKey(Queue queue) =>
+            queue.JsonExtensionData?.TryGetValue("effective_policy_definition", out var policy) == true
+            && policy.ValueKind == JsonValueKind.Object
+            && policy.TryGetProperty("dead-letter-routing-key", out var key)
+                ? key.GetString()
+                : null;
+
+        // Fanout and headers exchanges ignore the binding key, and a topic pattern stands for many.
+        private static bool IsPublishedKey(string exchangeType, string bindingKey) => exchangeType switch
+        {
+            "direct" => true,
+            "topic" => !Words(bindingKey).Any(word => word is "*" or "#"),
+            _ => false,
+        };
+
+        private static bool RoutesEverything(string exchangeType, string? bindingKey) =>
+            exchangeType == "fanout" || (exchangeType == "topic" && bindingKey == "#");
+
+        // Headers exchanges and plugin types route on things a binding key does not show.
+        private static bool Routes(string exchangeType, string? bindingKey, string routingKey) => exchangeType switch
+        {
+            "fanout" => true,
+            "direct" => string.Equals(bindingKey, routingKey, StringComparison.Ordinal),
+            "topic" => TopicMatches(Words(bindingKey), Words(routingKey)),
+            _ => false,
+        };
+
+        private static string[] Words(string? key) => string.IsNullOrEmpty(key) ? [] : key.Split('.');
+
+        /// <summary>AMQP topic matching: <c>*</c> stands for one word, <c>#</c> for any number.</summary>
+        private static bool TopicMatches(ReadOnlySpan<string> pattern, ReadOnlySpan<string> words)
+        {
+            if (pattern.IsEmpty)
+                return words.IsEmpty;
+
+            if (pattern[0] == "#")
+                return TopicMatches(pattern[1..], words) || (!words.IsEmpty && TopicMatches(pattern, words[1..]));
+
+            return !words.IsEmpty
+                && (pattern[0] == "*" || string.Equals(pattern[0], words[0], StringComparison.Ordinal))
+                && TopicMatches(pattern[1..], words[1..]);
         }
 
         private async Task<IReadOnlyList<ReceivedMessage>> GetMessagesAsync(

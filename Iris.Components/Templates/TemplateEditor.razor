@@ -158,8 +158,8 @@
         }
         else
         {
-            _existingTemplate = new Iris.Contracts.Templates.Models.Template { Name = _templateName, Json = json };
-            await TemplatesState.CreateTemplateAsync(_existingTemplate);
+            _existingTemplate = await TemplatesState.CreateTemplateAsync(
+                new Iris.Contracts.Templates.Models.Template { Name = _templateName, Json = json });
         }
         NavigationManager.NavigateTo("/Templates");
     }

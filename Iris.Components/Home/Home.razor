@@ -88,7 +88,7 @@
             {
                 <ProviderEndpointCard Loading="@_loadingEndpoints"
                                       Provider="@_activeProvider"
-                                      Endpoints="@(_endpoints.FindAll(x => x.Address.Contains(_activeProvider?.Address ?? "", StringComparison.OrdinalIgnoreCase)))"
+                                      Endpoints="@(_endpoints.FindAll(IsOnActiveProvider))"
                                       EndpointFilters="@_endpointFilters"
                                       FilterRemoved="FilterRemoved"
                                       FiltersCleared="FiltersCleared"
@@ -236,7 +236,8 @@
 
         if (newConnection)
         {
-            _activeProviders?.Add(_activeProvider);
+            if (_activeProviders?.Contains(_activeProvider) == false)
+                _activeProviders.Add(_activeProvider);
             StateHasChanged();            
         }
         
@@ -279,7 +280,11 @@
         if (!result.Error)
         {
             if (result.Value?.Endpoints != null)
+            {
+                // Adding a connection again replaces it, and its endpoints with it.
+                _endpoints?.RemoveAll(x => x.Address == result.Value.Address);
                 _endpoints?.AddRange(result.Value.Endpoints);
+            }
 
             await SwitchActiveConnection(result?.Value?.Address ?? "", true);
 
@@ -294,6 +299,9 @@
 
         StateHasChanged();
     }
+
+    private bool IsOnActiveProvider(EndpointDetails endpoint) =>
+        _activeProvider is null || endpoint.Address.Equals(_activeProvider.Address, StringComparison.OrdinalIgnoreCase);
 
     protected async Task HandleProviderChange(Provider active)
     {

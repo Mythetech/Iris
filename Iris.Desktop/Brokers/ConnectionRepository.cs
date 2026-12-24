@@ -48,6 +48,13 @@ public class ConnectionRepository : IRepository
         }
     }
 
+    /// <summary>Changes the address a stored connection is kept under.</summary>
+    public void Move(SavedConnection connection, string address)
+    {
+        connection.Address = address;
+        _dbContext.GetCollection<SavedConnection>(DbKey).Update(connection);
+    }
+
     public void Delete(string address)
     {
         var collection = _dbContext.GetCollection<SavedConnection>(DbKey);

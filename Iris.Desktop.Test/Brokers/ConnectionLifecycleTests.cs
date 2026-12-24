@@ -46,7 +46,7 @@ public class ConnectionLifecycleTests
         response.Address.Should().Be("amqp://localhost");
         response.Endpoints.Should().ContainSingle().Which.Name.Should().Be("orders");
 
-        await harness.Connections.Received(1).AddConnectionAsync(connection);
+        await harness.Connections.Received(1).AddOrReplaceConnectionAsync(connection);
         harness.Published<ConnectionCreated>().Should().ContainSingle()
             .Which.Should().Be(new ConnectionCreated("RabbitMQ", "amqp://localhost"));
         harness.Repository.GetAll().Should().ContainSingle().Which.Address.Should().Be("amqp://localhost");

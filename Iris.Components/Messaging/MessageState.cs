@@ -234,12 +234,6 @@ public class MessageState : IDisposable
         StateChanged?.Invoke();
     }
 
-    public void SetEndpointMetadata(EndpointDetails? selectedEndpoint)
-    {
-        if(!AdditionalProperties.Any(x => x.Key.Equals("EndpointType")))
-            AdditionalProperties.Add(new DictionaryViewModel { Key = "EndpointType", Value = selectedEndpoint.Type });
-    }
-
     /// <summary>
     /// Keeps the generated-on-send placeholder row in the headers grid aligned with the
     /// setting. Only the row this state owns is added or removed, so a user header that

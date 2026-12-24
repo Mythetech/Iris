@@ -112,7 +112,7 @@
                 }
             }
         };
-        config.Data.Labels = Connections.Select(x => $"{x.Address.Replace("https:", "").Replace("/", "")}").Distinct().ToList();
+        config.Data.Labels = Connections.Select(x => $"{x.Address.Replace("https:", "").Replace("//", "")}").Distinct().ToList();
         config.Data.Datasets = await GetDefaultDataSets(1);
         return config;
     }

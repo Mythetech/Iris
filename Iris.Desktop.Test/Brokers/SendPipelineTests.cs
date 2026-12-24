@@ -131,16 +131,16 @@ public class SendPipelineTests
         connection.Sent.Should().BeNull();
     }
 
-    [Theory(DisplayName = "The endpoint type comes from the properties bag and is not sent on as one")]
+    [Theory(DisplayName = "The endpoint type reaches the broker as the target, not as a property")]
     [InlineData("Topic")]
     [InlineData("Exchange")]
-    public async Task Endpoint_type_is_consumed(string endpointType)
+    public async Task Endpoint_type_picks_the_target(string endpointType)
     {
         using var harness = new ConnectionManagerHarness();
         var connection = harness.AtItsAddress(new RecordingConnection());
 
         var message = AMessage(connection.Address);
-        message.Properties = new Dictionary<string, string> { ["EndpointType"] = endpointType };
+        message.EndpointType = endpointType;
 
         await harness.Manager.SendMessageAsync(message);
 
@@ -332,8 +332,8 @@ public class SendPipelineTests
             """{"id":7}""",
             connection.Address,
             framework: null,
-            properties: new Dictionary<string, string> { ["EndpointType"] = "Topic" },
-            headers: new Dictionary<string, string> { ["tenant"] = "contoso" });
+            headers: new Dictionary<string, string> { ["tenant"] = "contoso" },
+            endpointType: "Topic");
 
         result.Should().BeOfType<Success<bool>>();
         connection.Sent!.MessageType.Should().Be("OrderPlaced");
@@ -348,14 +348,13 @@ public class SendPipelineTests
         using var harness = new ConnectionManagerHarness();
         var connection = harness.AtItsAddress(new RecordingConnection());
 
-        // The messaging page holds this dictionary across sends, so removing EndpointType
-        // from the caller's copy would make the second send to a topic go to a queue.
-        var properties = new Dictionary<string, string> { ["EndpointType"] = "Topic" };
+        // The messaging page holds this dictionary across sends.
+        var properties = new Dictionary<string, string> { ["region"] = "eu" };
         var message = AMessage(connection.Address);
         message.Properties = properties;
 
         await harness.Manager.SendMessageAsync(message);
 
-        properties.Should().ContainKey("EndpointType");
+        properties.Should().BeEquivalentTo(new Dictionary<string, string> { ["region"] = "eu" });
     }
 }

@@ -67,12 +67,10 @@ public class NativeMenuService : INativeMenuService
 
             foreach (var provider in connections)
             {
-                var sanitizedAddress = SanitizeId(provider.Address);
                 var idToken = provider.Id.ToString("N");
                 menu.AddSubmenu(provider.Name ?? provider.Address, sub =>
                 {
-                    sub.AddItem("Send Message",
-                        MenuItemIds.ConnectionsPrefix + sanitizedAddress + MenuItemIds.ConnectionsSendMessageSuffix);
+                    sub.AddItem("Send Message", ConnectionMenuId.ForSend(provider.Address));
                     sub.AddItem("Connection Info",
                         MenuItemIds.ConnectionsPrefix + idToken + MenuItemIds.ConnectionsInfoSuffix);
                 });
@@ -158,7 +156,4 @@ public class NativeMenuService : INativeMenuService
         }
         return position;
     }
-
-    private static string SanitizeId(string input)
-        => input.Replace("://", ".").Replace("/", ".").Replace(":", ".").TrimEnd('.');
 }

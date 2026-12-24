@@ -19,10 +19,12 @@ public class MessageRecorder : IConsumer<MessageSent>
     }
     public async Task Consume(MessageSent message)
     {
+        var details = ToDetailsDictionary(message);
+
         var record = new HistoryRecord(Actions.MessageSent, "Local")
         {
             Action = Actions.MessageSent,
-            Details = JsonSerializer.Serialize(ToDetailsDictionary(message)),
+            Details = JsonSerializer.Serialize(details),
             EventAction = "SendMessage",
             Target = message.Address,
             Timestamp = DateTimeOffset.Now,
@@ -31,7 +33,11 @@ public class MessageRecorder : IConsumer<MessageSent>
         
         _db.AddHistoryRecord(record);
         
-        await _state.AddHistoryRecord(record.ToContract());
+        // A replay reads its message back from these, and only stored records have them filled in.
+        var shown = record.ToContract();
+        shown.EventParameters = details.ToDictionary(x => x.Key, object (x) => x.Value);
+
+        await _state.AddHistoryRecord(shown);
     }
 
     private Dictionary<string, string> ToDetailsDictionary(MessageSent message)
@@ -45,6 +51,9 @@ public class MessageRecorder : IConsumer<MessageSent>
             ["Headers"] = JsonSerializer.Serialize(message.Headers),
             ["Properties"] = JsonSerializer.Serialize(message.Properties)
         };
+
+        if (message?.EndpointType is { } endpointType)
+            details["EndpointType"] = endpointType;
 
         return details;
     }

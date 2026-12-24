@@ -65,6 +65,37 @@ public class RabbitMqVHostTests
         second.VHost.Should().Be("billing");
     }
 
+    [Fact(DisplayName = "Two virtual hosts on one broker are two connections, each reachable by its own address")]
+    public async Task Two_vhosts_coexist()
+    {
+        var connector = new RabbitMqConnector();
+        var staging = await Connect(Connection("admin", "staging"), connector);
+        var prod = await Connect(Connection("admin", "prod"), connector);
+        var manager = new BrokerConnectionManager([connector]);
+
+        await manager.AddConnectionAsync(staging);
+        await manager.AddConnectionAsync(prod);
+
+        manager.Connections.Should().Equal(staging, prod);
+        (await manager.GetConnectionAsync(staging.Address)).Should().BeSameAs(staging);
+        (await manager.GetConnectionAsync(prod.Address)).Should().BeSameAs(prod);
+    }
+
+    [Theory(DisplayName = "The default virtual host keeps the bare broker address saved connections already use")]
+    [InlineData(null)]
+    [InlineData("/")]
+    [InlineData("  ")]
+    public async Task Default_vhost_address_is_the_bare_broker(string? vhost)
+    {
+        (await Connect(Connection("guest", vhost))).Address.Should().Be("http://localhost:15672");
+    }
+
+    [Fact(DisplayName = "A virtual host with reserved characters stays readable as one path segment")]
+    public async Task Vhost_is_escaped_in_the_address()
+    {
+        (await Connect(Connection("guest", "team/a b"))).Address.Should().Be("http://localhost:15672/team%2Fa%20b");
+    }
+
     private static async Task<RabbitMqConnection> Connect(ConnectionData data, RabbitMqConnector? connector = null)
     {
         // discoverEndpoints: false keeps this off the network. Constructing the management

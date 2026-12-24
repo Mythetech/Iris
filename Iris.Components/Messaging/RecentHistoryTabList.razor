@@ -1,5 +1,6 @@
 @using System.Text.Json
 @using Iris.Components.History
+@using Iris.Components.Shared.Snackbar
 @using Iris.Components.Templates
 @using Iris.Contracts.Audit
 @using Iris.Contracts.Audit.Models
@@ -61,6 +62,8 @@
 
     [Inject] public IMessageService MessageService { get; set; } = default!;
     
+    [Inject] public ISnackbar Snackbar { get; set; } = default!;
+
     private bool _loading = false;
     
     protected override void OnInitialized()
@@ -99,13 +102,17 @@
         {
             Address = history.EventParameters["Address"]?.ToString(),
             MessageType = history.EventParameters["Endpoint"]?.ToString(),
+            EndpointType = history.EventParameters.TryGetValue("EndpointType", out var endpointType) ? endpointType?.ToString() : null,
             Data = history.EventParameters["Message"]?.ToString(),
             Headers = JsonSerializer.Deserialize<Dictionary<string, string>>(history.EventParameters["Headers"].ToString()) ?? new(),
             Properties = JsonSerializer.Deserialize<Dictionary<string, string>>(history.EventParameters["Properties"].ToString()) ?? new(),
             GenerateIrisHeaders = MessageState.SendIrisHeader
         };
 
-        await MessageService.SendMessageAsync(message);
+        var result = await MessageService.SendMessageAsync(message);
+
+        if (result.Error)
+            Snackbar.AddIrisNotification(result.Message, Severity.Error);
     }
 
     public override string Name { get; set; } = "Recent";

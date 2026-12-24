@@ -7,7 +7,7 @@ namespace Iris.Components.Messaging
     {
         public Task<string> GetMessageStructureAsync(string messageType);
 
-        public Task<Result<bool>> SendMessageAsync(string messageType, string messageJson, string? address, string? framework = default, Dictionary<string, string>? properties = default, Dictionary<string, string>? headers = default);
+        public Task<Result<bool>> SendMessageAsync(string messageType, string messageJson, string? address, string? framework = default, Dictionary<string, string>? properties = default, Dictionary<string, string>? headers = default, string? endpointType = default);
 
         public Task<Result<bool>> SendMessageAsync(Message message);
 
@@ -40,6 +40,15 @@ namespace Iris.Components.Messaging
             string address,
             string endpointName,
             int count,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Names the queue dead-letter reads of <paramref name="endpointName"/> go to, or null when
+        /// there is none to name. A failure means a dead-letter read would be refused too.
+        /// </summary>
+        public Task<Result<string?>> GetDeadLetterQueueNameAsync(
+            string address,
+            string endpointName,
             CancellationToken cancellationToken = default);
 
         /// <summary>

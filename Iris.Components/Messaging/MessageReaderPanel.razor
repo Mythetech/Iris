@@ -2,8 +2,10 @@
 @using Iris.Components.Brokers
 @using Iris.Components.Shared.JsonTreeView
 @using Iris.Contracts.Brokers.Models
+@using Iris.Contracts.Messaging
 @using Iris.Contracts.Messaging.Models
 @using Iris.Contracts.Results
+@implements IDisposable
 
 @* The read controls and their results, shared by the reader dialog the Endpoints page
    opens and the Read tab on a connection. Both need exactly the same thing once an
@@ -101,6 +103,7 @@
     private bool _loading;
     private List<ReceivedMessageDto> _messages = new();
     private string? _readEndpointName;
+    private readonly CancellationTokenSource _closed = new();
 
     private bool EffectiveCanPeek => _dlq ? Capabilities.CanPeekDeadLetter : Capabilities.CanPeek;
     private bool EffectiveCanReceive => _dlq ? Capabilities.CanReceiveDeadLetter : Capabilities.CanReceive;
@@ -156,13 +159,19 @@
     /// </summary>
     private async Task ConfirmReceive()
     {
+        // The controls stay live while the prompt is prepared, and it has to describe this read.
+        var (endpoint, deadLetters, count, closed) = (Endpoint, _dlq, _count, _closed.Token);
+
         if (BrokerSettings.RequireConfirmationOnDestructiveRead)
         {
+            var source = deadLetters ? await DescribeDeadLetterQueueAsync(endpoint) : endpoint.Name;
+            if (source is null) return;
+
             var confirm = await DialogService.ShowMessageBoxAsync(
                 new MessageBoxOptions
                 {
                     Title = "Confirm receive",
-                    Message = $"This will remove up to {_count} messages from {Endpoint.Name}. Continue?",
+                    Message = $"This will remove up to {count} messages from {source}. Continue?",
                     YesText = "Receive",
                     CancelText = "Cancel",
                 });
@@ -173,10 +182,38 @@
         _loading = true;
         try
         {
-            var result = _dlq
-                ? await MessageService.ReceiveDeadLetterMessagesAsync(Endpoint.Address, Endpoint.Name, _count)
-                : await MessageService.ReceiveMessagesAsync(Endpoint.Address, Endpoint.Name, _count);
+            var result = deadLetters
+                ? await MessageService.ReceiveDeadLetterMessagesAsync(endpoint.Address, endpoint.Name, count, closed)
+                : await MessageService.ReceiveMessagesAsync(endpoint.Address, endpoint.Name, count, closed);
             HandleResult(result);
+        }
+        catch (OperationCanceledException) when (closed.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // A dead-letter queue is often shared, so the prompt names the queue that loses messages
+    // rather than the one on screen. Null when a receive would be refused, already reported.
+    private async Task<string?> DescribeDeadLetterQueueAsync(EndpointDetails endpoint)
+    {
+        _loading = true;
+        try
+        {
+            var result = await MessageService.GetDeadLetterQueueNameAsync(endpoint.Address, endpoint.Name);
+
+            if (result.Error)
+            {
+                Snackbar.Add(result.Message, Severity.Error);
+                return null;
+            }
+
+            return result.Value is null
+                ? $"the dead-letter queue of {endpoint.Name}"
+                : $"{result.Value}, including any that other queues sent there";
         }
         finally
         {
@@ -190,11 +227,22 @@
         {
             _messages = success.Value.ToList();
             _readEndpointName = Endpoint.Name;
+
+            var kept = _messages.Count(m => m.Headers.ContainsKey(IrisHeaders.NotRemoved));
+            if (kept > 0)
+                Snackbar.Add($"{kept} of {_messages.Count} messages could not be removed and may still be in the queue.", Severity.Warning);
         }
         else if (result is Failure<IReadOnlyList<ReceivedMessageDto>> failure)
         {
             Snackbar.Add(failure.Message, Severity.Error);
         }
+    }
+
+    // Nobody would see what a receive returns after this, so it must not remove anything more.
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
     }
 
     private static bool IsJson(string body)

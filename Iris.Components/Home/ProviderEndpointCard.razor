@@ -1,4 +1,5 @@
-﻿@using Iris.Components.Theme
+﻿@using Iris.Components.Messaging
+@using Iris.Components.Theme
 <HomeCard Class="overflow-visible" Height="auto">
     <MudStack Row="true" Class="pb-4" AlignItems="AlignItems.Center">
         <MudIcon Icon="@($"icon-{Provider?.Name}")" />
@@ -73,7 +74,7 @@
 
     private void HandleSendClicked(EndpointDetails endpoint)
     {
-        NavigationManager.NavigateTo($"/Messaging?Provider={endpoint.Address}&Endpoint={endpoint.Name}");
+        NavigationManager.NavigateTo(MessagingRoute.For(endpoint));
     }
 
     private List<EndpointDetails> FilterEndpoints(List<EndpointDetails> e)

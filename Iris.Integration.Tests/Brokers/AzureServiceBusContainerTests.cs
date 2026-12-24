@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Azure.Core.Amqp;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using FluentAssertions;
@@ -126,6 +127,35 @@ namespace Iris.Integration.Tests.Brokers
             var peeker = (IMessagePeeker)connection;
             var afterPeek = await peeker.PeekAsync(Endpoint(MainQueue, ConnectionString), 10, TestContext.Current.CancellationToken);
             afterPeek.Should().BeEmpty();
+        }
+
+        [Fact(DisplayName = "Receive shows a message whose body is not bytes, and the ones around it", Timeout = 300000)]
+        public async Task Receive_shows_amqp_value_bodies()
+        {
+            var connection = CreateConnection();
+            await using var seeder = new ServiceBusClient(ConnectionString);
+            await using var sender = seeder.CreateSender(MainQueue);
+            await connection.ReceiveAsync(Endpoint(MainQueue, ConnectionString), 50, TestContext.Current.CancellationToken);
+
+            var value = new ServiceBusMessage();
+            value.GetRawAmqpMessage().Body = AmqpMessageBody.FromValue("from jms");
+            await sender.SendMessageAsync(new ServiceBusMessage("first"), TestContext.Current.CancellationToken);
+            await sender.SendMessageAsync(value, TestContext.Current.CancellationToken);
+            await sender.SendMessageAsync(new ServiceBusMessage("last"), TestContext.Current.CancellationToken);
+
+            var received = new List<ReceivedMessage>();
+            await Eventually.Async(
+                async _ =>
+                {
+                    received.AddRange(await connection.ReceiveAsync(Endpoint(MainQueue, ConnectionString), 10));
+                    return received;
+                },
+                batch => batch.Count >= 3,
+                "all three sent messages have been received",
+                TestContext.Current.CancellationToken);
+
+            received.Select(m => m.Body).Should().Equal("first", "from jms", "last");
+            received.Should().OnlyContain(m => !m.Headers.ContainsKey("iris.not_removed"));
         }
 
         [Fact(DisplayName = "Dead-lettered messages are readable via ReceiveDeadLetterAsync", Timeout = 300000)]

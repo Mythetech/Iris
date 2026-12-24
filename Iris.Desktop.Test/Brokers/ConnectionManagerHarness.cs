@@ -26,7 +26,9 @@ public sealed class ConnectionManagerHarness : IDisposable
 {
     private readonly TempDatabase _database = new();
 
-    public ConnectionManagerHarness(IFrameworkProvider? frameworks = null, bool sendIrisHeader = false)
+    /// <param name="connections">A real manager, for tests about which connection ends up live.</param>
+    public ConnectionManagerHarness(
+        IFrameworkProvider? frameworks = null, bool sendIrisHeader = false, IBrokerConnectionManager? connections = null)
     {
         // NSubstitute auto-substitutes any member that returns an interface, so an
         // unconfigured GetConnectionAsync hands back a phantom IConnection rather than the
@@ -42,7 +44,7 @@ public sealed class ConnectionManagerHarness : IDisposable
         Repository = new ConnectionRepository(_database.Context, NullLogger<ConnectionRepository>.Instance);
 
         Manager = new LocalConnectionManager(
-            Connections,
+            connections ?? Connections,
             Bus,
             frameworks ?? Substitute.For<IFrameworkProvider>(),
             Substitute.For<ISampleJsonGenerator>(),

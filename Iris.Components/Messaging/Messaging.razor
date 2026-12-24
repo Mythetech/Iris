@@ -90,6 +90,9 @@
     [SupplyParameterFromQuery]
     public string? Endpoint { get; set; }
 
+    [SupplyParameterFromQuery]
+    public string? Type { get; set; }
+
     private List<EndpointDetails> _endpoints = default!;
 
     private List<Provider> _providers = default!;
@@ -153,7 +156,7 @@
 
         if (!string.IsNullOrWhiteSpace(Endpoint))
         {
-            var e = _endpoints?.FirstOrDefault(x => x.Name == Endpoint);
+            var e = _endpoints?.FirstOrDefault(x => MessagingRoute.Names(x, Provider, Endpoint, Type));
             if (e != null)
             {
                 _selectedEndpoint = e;

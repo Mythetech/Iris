@@ -38,8 +38,13 @@ public class TemplatesStateTests
         service.GetTemplatesAsync().Returns(_ => store.ToList());
         service.CreateTemplateAsync(Arg.Any<Template>()).Returns(call =>
         {
-            store.Add(call.Arg<Template>());
-            return Task.CompletedTask;
+            // The real service hands out the id, so what it stores is not what it was given.
+            var given = call.Arg<Template>();
+            var created = given.TemplateId != Guid.Empty
+                ? given
+                : new Template { TemplateId = Guid.NewGuid(), Name = given.Name, Json = given.Json, Version = given.Version };
+            store.Add(created);
+            return created;
         });
         service.UpdateTemplateAsync(Arg.Any<Template>()).Returns(call =>
         {
@@ -211,7 +216,8 @@ public class TemplatesStateTests
         copy.Json.Should().Be(original.Json);
         copy.TemplateId.Should().NotBe(original.TemplateId);
         copy.Version.Should().Be(0, "a copy starts its own version history rather than inheriting one");
-        await service.Received(1).CreateTemplateAsync(copy);
+        copy.TemplateId.Should().NotBe(Guid.Empty);
+        await service.ReceivedWithAnyArgs(1).CreateTemplateAsync(default!);
         state.Templates!.Should().Contain(copy);
     }
 

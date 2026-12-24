@@ -8,6 +8,9 @@
         
         public string? Endpoint { get; set; }
 
+        /// <summary>What <see cref="Endpoint"/> names on the broker: a queue, an exchange, a topic.</summary>
+        public string? EndpointType { get; set; }
+
         public string Message { get; set; } = "";
         
         public Dictionary<string, string>? Headers { get; set; }

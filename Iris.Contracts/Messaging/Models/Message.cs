@@ -7,7 +7,13 @@ public class Message
     public string? Data { get; set; }
     
     public required string Address { get; set; }
-    
+
+    /// <summary>
+    /// What <see cref="MessageType"/> names on the broker: a queue, an exchange, a topic.
+    /// Null when the caller does not know, and the send then looks it up.
+    /// </summary>
+    public string? EndpointType { get; set; }
+
     public string? Framework { get; set; } = default!;
     
     public Dictionary<string, string> Headers { get; set; } = new();

@@ -1,5 +1,6 @@
 @using Iris.Components.Theme
 @using Iris.Components.Brokers
+@using Iris.Components.Messaging
 @using Iris.Contracts.Brokers.Models
 <MudStack Class="flex-grow-1 pa-8">
     <MudText Typo="Typo.h6">Endpoint Details</MudText>
@@ -65,7 +66,7 @@
                     <MudIcon Size="Size.Small" Class="mr-2" Icon="@IrisIcons.ReadMessages"/> Read
                 </MudButton>
             </MudTooltip>
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="btn-sm" OnClick="@(() => NavigationManager.NavigateTo($"/Messaging?Provider={Endpoint.Address}&Endpoint={Endpoint.Name}"))">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="btn-sm" OnClick="@(() => NavigationManager.NavigateTo(MessagingRoute.For(Endpoint)))">
                  <MudIcon Size="Size.Small" Class="mr-2" Icon="@IrisIcons.Send"/> Send
             </MudButton>
         </MudStack>

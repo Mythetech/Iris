@@ -8,7 +8,7 @@ using ConnectorTransports = Iris.Contracts.Brokers.Models.ConnectorTransports;
 
 namespace Iris.Brokers.Amazon
 {
-    public partial class AmazonSimpleQueueServiceConnection : IConnection, IHeaderCarrier, IMessageReceiver, IDeadLetterReceiver
+    public partial class AmazonSimpleQueueServiceConnection : IConnection, IHeaderCarrier, IMessageReceiver, IDeadLetterReceiver, IDeadLetterLocator
     {
         // SQS ReceiveMessage API hard-caps at 10 messages per call.
         public int MaxReceiveBatchSize => 10;
@@ -103,6 +103,21 @@ namespace Iris.Brokers.Amazon
         public async Task<IReadOnlyList<ReceivedMessage>> ReceiveDeadLetterAsync(
             EndpointDetails endpoint, int count, CancellationToken cancellationToken = default)
         {
+            var dlqName = await FindDeadLetterQueueAsync(endpoint, cancellationToken);
+
+            // No DLQ configured for this queue, so the honest answer to
+            // "what's in the DLQ?" is "nothing, because there isn't one."
+            // This is a runtime state, not an architectural limitation.
+            if (dlqName is null)
+                return Array.Empty<ReceivedMessage>();
+
+            var dlqUrl = (await _client.GetQueueUrlAsync(dlqName, cancellationToken)).QueueUrl;
+            return await ReceiveFromUrlAsync(dlqUrl, count, ReadSource.DeadLetter, cancellationToken);
+        }
+
+        public async Task<string?> FindDeadLetterQueueAsync(
+            EndpointDetails endpoint, CancellationToken cancellationToken = default)
+        {
             var mainUrl = (await _client.GetQueueUrlAsync(endpoint.Name, cancellationToken)).QueueUrl;
             var attrs = await _client.GetQueueAttributesAsync(
                 mainUrl, new List<string> { "RedrivePolicy" }, cancellationToken);
@@ -113,22 +128,17 @@ namespace Iris.Brokers.Amazon
                 || !attrs.Attributes.TryGetValue("RedrivePolicy", out var policyJson)
                 || string.IsNullOrWhiteSpace(policyJson))
             {
-                // No DLQ configured for this queue, so the honest answer to
-                // "what's in the DLQ?" is "nothing, because there isn't one."
-                // This is a runtime state, not an architectural limitation.
-                return Array.Empty<ReceivedMessage>();
+                return null;
             }
 
             using var doc = JsonDocument.Parse(policyJson);
             var arn = doc.RootElement.GetProperty("deadLetterTargetArn").GetString();
             if (string.IsNullOrWhiteSpace(arn))
-                return Array.Empty<ReceivedMessage>();
+                return null;
 
             // ARN format: arn:aws:sqs:region:account:queuename; the queue
             // name is after the last ':'.
-            var dlqName = arn[(arn.LastIndexOf(':') + 1)..];
-            var dlqUrl = (await _client.GetQueueUrlAsync(dlqName, cancellationToken)).QueueUrl;
-            return await ReceiveFromUrlAsync(dlqUrl, count, ReadSource.DeadLetter, cancellationToken);
+            return arn[(arn.LastIndexOf(':') + 1)..];
         }
 
         private async Task<IReadOnlyList<ReceivedMessage>> ReceiveFromUrlAsync(
@@ -146,15 +156,12 @@ namespace Iris.Brokers.Amazon
             var response = await _client.ReceiveMessageAsync(request, cancellationToken);
             var messages = response.Messages ?? new List<Message>();
 
-            // Synthesize ReceiveAndDelete semantics by deleting each message
-            // we pulled. SQS has no atomic receive-and-delete.
-            if (messages.Count > 0)
-            {
-                await Task.WhenAll(messages.Select(m =>
-                    _client.DeleteMessageAsync(queueUrl, m.ReceiptHandle, cancellationToken)));
-            }
-
-            return messages.Select(m => Map(m, source)).ToList();
+            // SQS has no atomic receive-and-delete, so each message is deleted after it is read.
+            return await DestructiveRead.CompleteAsync(
+                messages,
+                m => Map(m, source),
+                m => _client.DeleteMessageAsync(queueUrl, m.ReceiptHandle, CancellationToken.None),
+                cancellationToken);
         }
 
         private ReceivedMessage Map(Message m, ReadSource source)
