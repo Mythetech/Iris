@@ -64,17 +64,19 @@ public class TemplatesState : ITemplatesState
         return templates;
     }
 
-    public async Task CreateTemplateAsync(Template template)
+    public async Task<Template> CreateTemplateAsync(Template template)
     {
         // Loaded before the write, not after: loading afterwards would read back the row
         // just written and then add it a second time.
         var templates = await LoadedTemplatesAsync();
 
-        await _templatesService.CreateTemplateAsync(template);
+        var created = await _templatesService.CreateTemplateAsync(template);
 
-        templates.Add(template);
+        templates.Add(created);
 
         TemplateStateChanged?.Invoke();
+
+        return created;
     }
 
     public async Task UpdateTemplateAsync(Template template)
@@ -109,8 +111,7 @@ public class TemplatesState : ITemplatesState
             Json = template.Json,
         };
 
-        await CreateTemplateAsync(duplicate);
-        return duplicate;
+        return await CreateTemplateAsync(duplicate);
     }
 }
 
@@ -139,7 +140,8 @@ public interface ITemplatesState
 
     Task<List<Template>> GetTemplatesAsync();
 
-    Task CreateTemplateAsync(Template template);
+    /// <summary>Returns the stored copy, the only one that can be edited or deleted afterwards.</summary>
+    Task<Template> CreateTemplateAsync(Template template);
 
     Task UpdateTemplateAsync(Template template);
 

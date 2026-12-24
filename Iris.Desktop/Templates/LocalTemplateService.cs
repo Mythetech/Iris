@@ -26,7 +26,7 @@ public class LocalTemplateService : ITemplateService
         return Task.FromResult(templates);
     }
 
-    public Task CreateTemplateAsync(Template template)
+    public Task<Template> CreateTemplateAsync(Template template)
     {
         if (template == null)
         {
@@ -51,7 +51,7 @@ public class LocalTemplateService : ITemplateService
 
         _repository.Save(PersistentTemplate.FromTemplate(template));
 
-        return Task.CompletedTask;
+        return Task.FromResult(template);
     }
 
     public Task UpdateTemplateAsync(Template template)

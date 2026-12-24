@@ -22,6 +22,8 @@ public class TemplateTabListTests : IrisTestContext
             new() { TemplateId = Guid.NewGuid(), Name = "First", Json = "{}" },
         });
 
+        _templates.CreateTemplateAsync(Arg.Any<Template>()).Returns(call => call.Arg<Template>());
+
         _state = new TemplatesState(_templates, NullLogger<TemplatesState>.Instance);
 
         Services.AddSingleton(_state);
