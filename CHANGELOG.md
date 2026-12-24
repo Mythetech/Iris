@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every provider and from every place it is opened
 - Switching provider in the Add Connection dialog starts from empty fields; values typed
   for one provider are no longer carried into the next
+- The panels of the Messaging, Sagas and template editor pages can be resized with the arrow
+  keys, and a double-click on the bar between them evens them out
 
 ### Removed
 - The IrisCloud-era contract surface, the unused `Navigation/` components and the dead

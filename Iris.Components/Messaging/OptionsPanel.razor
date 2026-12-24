@@ -1,12 +1,11 @@
 ﻿@using Iris.Components.Templates
 @using Iris.Contracts.Templates.Models
-@using Microsoft.Fast.Components.FluentUI
 @using Iris.Components.Shared.DynamicTabs
 @implements IDisposable
 
 <TabDropContainer @ref="_tabDropContainer" Class="options-panel-tabs" Items="@_tabs" ItemsSelector="(view, s) => view.AreaIdentifier.Equals(s)" DropEventHandled="UpdateLayoutState">
     <ChildContent>
-        <IrisSplitter Class="mud-height-full">
+        <IrisSplitter Horizontal="true">
             <Panel1>
                 <div class="mud-height-full">
                     <IrisCard Height="100%" Class="flex-grow-1">

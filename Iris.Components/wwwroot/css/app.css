@@ -584,14 +584,6 @@ main {
     }
 
 
-#median {
-    background: rgba(var(--iris-primary-rgb), 0.8) !important;
-}
-
-    #median:hover {
-        background: rgba(var(--iris-primary-rgb), 0.9) !important;
-    }
-
 ::-webkit-scrollbar-track {
     background: transparent;
 }
@@ -709,8 +701,7 @@ main {
    target is a component tag (MudContainer, MudDialog, MudPaper, IconButton).
    Blazor stamps the scope attribute onto literal HTML elements only, so a
    scoped rule compiles to .thing[b-xxxxx] and never matches the element the
-   component renders. IrisSplitter is the proof: its .razor.css had the median
-   rule and a duplicate <style> block beside it, and only the block worked.
+   component renders.
    --------------------------------------------------------------------------- */
 
 .bg-transparent {
@@ -729,18 +720,34 @@ main {
     white-space: nowrap;
 }
 
-/* FluentSplitter renders a <split-panels> custom element, out of reach of both
-   scoped CSS and any class we could pass down. */
-split-panels {
-    --neutral-stroke-rest: var(--mud-palette-lines-default);
-    --neutral-stroke-hover: rgb(66 165 245 / 50%);
-    --neutral-stroke-active: rgb(66 165 245 / 100%);
-    --neutral-stroke-strong-rest: var(--mud-palette-lines-default);
+/* Full size, so the panels start as equal halves before the splitter's script has run. */
+.iris-splitter > .child-panel {
+    width: 100%;
+    height: 100%;
+    overflow: auto;
 }
 
-split-panels::part(median) {
+.iris-splitter > .divider {
     border-radius: 0.25em;
+    background: var(--mud-palette-lines-default);
     box-shadow: 0 0 0.3em 0.1em var(--iris-primary);
+}
+
+.iris-splitter > .divider:hover {
+    background: rgb(66 165 245 / 50%);
+}
+
+.iris-splitter > .divider:active {
+    background: rgb(66 165 245 / 100%);
+}
+
+/* MudBlazor's 12px grab area would cover the panels' scrollbars, and give an outer panel one past the bar's ends. */
+.iris-splitter > .divider::before {
+    inset: 0 -4px;
+}
+
+.iris-splitter > .divider.horizontal::before {
+    inset: -4px 0;
 }
 
 /* Page shells. dvh rather than vh so the desktop webview's chrome is excluded. */

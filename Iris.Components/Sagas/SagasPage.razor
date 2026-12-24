@@ -30,7 +30,7 @@
     else
     {
         <div class="sagas-body">
-            <IrisSplitter BarSize="4">
+            <IrisSplitter Horizontal="true" BarSize="4">
                 <Panel1>
                     <div class="saga-definition-list">
                         @foreach (var definition in definitions)
@@ -67,7 +67,7 @@
                 <Panel2>
                     @if (SelectedGraph is { } selectedGraph)
                     {
-                        <IrisSplitter BarSize="4" SplitterOrientation="Microsoft.Fast.Components.FluentUI.Orientation.Horizontal">
+                        <IrisSplitter BarSize="4">
                             <Panel1>
                                 <SagaGraphView Graph="selectedGraph" SelectedInstance="SelectedInstance" />
                             </Panel1>

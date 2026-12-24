@@ -1,13 +1,11 @@
 ﻿@inherits IrisBaseComponent
-<Microsoft.Fast.Components.FluentUI.FluentSplitter Class="@($"mud-height-full {Class}")"
-                                                   BarSize="BarSize"
-                                                   Panel1="Panel1"
-                                                   Panel2="Panel2"
-                                                   Panel1MinSize="15%"
-                                                   Panel2MinSize="15%"
-                                                   Orientation="SplitterOrientation">
-
-</Microsoft.Fast.Components.FluentUI.FluentSplitter>
+<MudSplitPanel Class="@($"iris-splitter mud-height-full {Class}")"
+               Horizontal="@Horizontal"
+               PanelGap="@BarSize"
+               MinPanelSize="80"
+               Transparent="true"
+               FirstPanel="@Panel1"
+               SecondPanel="@Panel2" />
 
 @code {
     [Parameter]
@@ -16,8 +14,11 @@
     [Parameter]
     public RenderFragment Panel2 { get; set; } = default!;
 
+    /// <summary>
+    /// Puts the second panel below the first instead of beside it.
+    /// </summary>
     [Parameter]
-    public Microsoft.Fast.Components.FluentUI.Orientation SplitterOrientation { get; set; } = Microsoft.Fast.Components.FluentUI.Orientation.Vertical;
+    public bool Horizontal { get; set; }
 
     [Parameter]
     public int BarSize { get; set; } = 3;

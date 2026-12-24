@@ -9,7 +9,6 @@
       <PackageReference Include="BlazorMonaco" />
       <PackageReference Include="Mythetech.Framework" />
       <PackageReference Include="PSC.Blazor.Components.Chartjs" />
-      <PackageReference Include="Microsoft.Fast.Components.FluentUI"/>
       <PackageReference Include="Toolbelt.Blazor.LoadingBar" />
     <PackageReference Include="Toolbelt.Blazor.ViewTransition"  />
     </ItemGroup>
