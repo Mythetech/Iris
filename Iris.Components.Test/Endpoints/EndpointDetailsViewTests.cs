@@ -1,8 +1,10 @@
+using System.Web;
 using Bunit;
 using FluentAssertions;
 using Iris.Components.Brokers;
 using Iris.Components.Endpoints;
 using Iris.Contracts.Brokers.Models;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -43,5 +45,26 @@ public class EndpointDetailsViewTests : IrisTestContext
 
         cut.Markup.Should().Contain("Delivery type");
         cut.Markup.Should().NotContain("Subscriptions");
+    }
+
+    [Fact(DisplayName = "Send opens the messaging page on this exact endpoint")]
+    public async Task Send_link_names_the_whole_endpoint()
+    {
+        var endpoint = new EndpointDetails
+        {
+            Name = "orders&events",
+            Address = "http://localhost:15672/team%2Fa",
+            Provider = "RabbitMq",
+            Type = "Exchange",
+        };
+        var cut = Render<EndpointDetailsView>(p => p.Add(x => x.Endpoint, endpoint));
+
+        await cut.FindAll("button").Single(b => b.TextContent.Contains("Send")).ClickAsync(new());
+
+        var query = HttpUtility.ParseQueryString(
+            new Uri(Services.GetRequiredService<NavigationManager>().Uri).Query);
+        query["Provider"].Should().Be(endpoint.Address);
+        query["Endpoint"].Should().Be(endpoint.Name);
+        query["Type"].Should().Be(endpoint.Type);
     }
 }

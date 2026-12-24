@@ -259,6 +259,34 @@ namespace Iris.Integration.Tests.Brokers
             afterReceive.Should().BeEmpty();
         }
 
+        private static EndpointDetails Queue(string name) =>
+            new() { Provider = "rabbitmq", Address = "", Type = "Queue", Name = name };
+
+        [Fact(DisplayName = "A message sent to an exchange reaches the queues bound to it", Timeout = 120000)]
+        public async Task Send_to_exchange_is_routed()
+        {
+            const string queue = "iris-exchange-target";
+            const string exchange = "iris-exchange";
+            var connection = await CreateAndSeedAsync(queue, 0, TestContext.Current.CancellationToken);
+            var mgmt = new ManagementClient(
+                new Uri($"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}"), "guest", "guest");
+            var vhost = await mgmt.GetVhostAsync("/");
+            await mgmt.CreateExchangeAsync(vhost, exchange,
+                new EasyNetQ.Management.Client.Model.ExchangeInfo(Type: "fanout", AutoDelete: false, Durable: true));
+            await mgmt.CreateQueueBindingAsync(vhost, exchange, queue,
+                new EasyNetQ.Management.Client.Model.BindingInfo(RoutingKey: ""));
+
+            var target = (await connection.GetEndpointsAsync()).Single(e => e.Name == exchange);
+            await connection.SendAsync(target, MessageRequest.Create(messageType: exchange, json: "{}", generateIrisHeaders: false));
+
+            target.Address.Should().Be(connection.Address);
+            var received = await Eventually.NonEmptyAsync(
+                _ => ((IMessageReceiver)connection).ReceiveAsync(Queue(queue), 10),
+                "the exchange routes the message to its queue",
+                TestContext.Current.CancellationToken);
+            received.Should().ContainSingle();
+        }
+
         [Fact(DisplayName = "ReceiveDeadLetter returns empty when no DLX configured", Timeout = 120000)]
         public async Task ReceiveDeadLetter_returns_empty_when_no_DLX_configured()
         {

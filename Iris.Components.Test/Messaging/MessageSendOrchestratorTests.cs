@@ -1,4 +1,4 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using Iris.Components.Messaging;
 using Iris.Contracts.Brokers.Models;
 using Iris.Contracts.Messaging.Frameworks;
@@ -21,7 +21,8 @@ public class MessageSendOrchestratorTests
             .SendMessageAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
                 Arg.Any<string?>(), Arg.Any<Dictionary<string, string>?>(),
-                Arg.Any<Dictionary<string, string>?>())
+                Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>())
             .Returns(new Success<bool>(true));
 
         _sut = new MessageSendOrchestrator(_messageService, _state);
@@ -43,7 +44,8 @@ public class MessageSendOrchestratorTests
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             "NServiceBus",
             Arg.Any<Dictionary<string, string>?>(),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -61,7 +63,8 @@ public class MessageSendOrchestratorTests
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             "MassTransit",
             Arg.Any<Dictionary<string, string>?>(),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -80,7 +83,8 @@ public class MessageSendOrchestratorTests
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             Arg.Any<string?>(),
             Arg.Any<Dictionary<string, string>?>(),
-            explicitHeaders);
+            explicitHeaders,
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -101,7 +105,8 @@ public class MessageSendOrchestratorTests
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             Arg.Any<string?>(),
             Arg.Any<Dictionary<string, string>?>(),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -120,7 +125,8 @@ public class MessageSendOrchestratorTests
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             Arg.Any<string?>(),
             Arg.Any<Dictionary<string, string>?>(),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -144,29 +150,24 @@ public class MessageSendOrchestratorTests
         elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
     }
 
-    [Fact]
-    public async Task SendAsync_IsolateFromMessageState_DoesNotWriteEndpointMetadataToAmbientState()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendAsync_PassesTheEndpointType_AndKeepsItOutOfTheGrid(bool isolated)
     {
         await _sut.SendAsync(new SendContext
         {
             Json = "{}",
-            Endpoint = new EndpointDetails { Name = "orders", Address = "a", Provider = "RabbitMq", Type = "Queue" },
-            IsolateFromMessageState = true,
+            Endpoint = new EndpointDetails { Name = "orders", Address = "a", Provider = "RabbitMq", Type = "Exchange" },
+            IsolateFromMessageState = isolated,
         });
 
-        _state.AdditionalProperties.Should().NotContain(x => x.Key == "EndpointType");
-    }
-
-    [Fact]
-    public async Task SendAsync_NotIsolated_WritesEndpointMetadataToAmbientState_MatchingExistingBehaviour()
-    {
-        await _sut.SendAsync(new SendContext
-        {
-            Json = "{}",
-            Endpoint = new EndpointDetails { Name = "orders", Address = "a", Provider = "RabbitMq", Type = "Queue" },
-        });
-
-        _state.AdditionalProperties.Should().Contain(x => x.Key == "EndpointType" && x.Value == "Queue");
+        await _messageService.Received(1).SendMessageAsync(
+            "orders", Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<Dictionary<string, string>?>(),
+            "Exchange");
+        _state.AdditionalProperties.Should().BeEmpty();
     }
 
     [Fact]
@@ -183,7 +184,8 @@ public class MessageSendOrchestratorTests
         await _messageService.Received(1).SendMessageAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Any<Dictionary<string, string>?>(),
-            Arg.Is<Dictionary<string, string>>(h => h["tenant"] == "acme"));
+            Arg.Is<Dictionary<string, string>>(h => h["tenant"] == "acme"),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -217,7 +219,8 @@ public class MessageSendOrchestratorTests
         await _messageService.Received(1).SendMessageAsync(
             "orders", Arg.Any<string>(), Arg.Any<string?>(), "Rebus",
             Arg.Is<Dictionary<string, string>>(p => p[FrameworkInputs.TypeName] == "MyApp.Messages.OrderPlaced"),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -233,7 +236,8 @@ public class MessageSendOrchestratorTests
         await _messageService.Received(1).SendMessageAsync(
             "orders", Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Is<Dictionary<string, string>>(p => p[FrameworkInputs.TypeName] == "MyApp.Messages.OrderPlaced"),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -252,7 +256,8 @@ public class MessageSendOrchestratorTests
         await _messageService.Received(1).SendMessageAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Is<Dictionary<string, string>>(p => !p.ContainsKey(FrameworkInputs.TypeName)),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -275,7 +280,7 @@ public class MessageSendOrchestratorTests
 
         result.Error.Should().BeTrue();
         result.Message.Should().Be("Assembly name is required for EasyNetQ.");
-        await _messageService.DidNotReceiveWithAnyArgs().SendMessageAsync(default!, default!, default, default, default, default);
+        await _messageService.DidNotReceiveWithAnyArgs().SendMessageAsync(default!, default!, default, default, default, default, default);
     }
 
     [Fact]
@@ -302,7 +307,8 @@ public class MessageSendOrchestratorTests
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             "EasyNetQ",
             Arg.Any<Dictionary<string, string>?>(),
-            Arg.Any<Dictionary<string, string>?>());
+            Arg.Any<Dictionary<string, string>?>(),
+            Arg.Any<string?>());
     }
 
     [Fact]
@@ -321,7 +327,7 @@ public class MessageSendOrchestratorTests
 
         result.Error.Should().BeTrue();
         result.Message.Should().Be("Assembly name is required for EasyNetQ.");
-        await _messageService.DidNotReceiveWithAnyArgs().SendMessageAsync(default!, default!, default, default, default, default);
+        await _messageService.DidNotReceiveWithAnyArgs().SendMessageAsync(default!, default!, default, default, default, default, default);
     }
 
     [Fact]

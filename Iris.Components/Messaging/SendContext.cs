@@ -47,10 +47,9 @@ public sealed class SendContext
 
     /// <summary>
     /// True when this context is fully self-contained and the orchestrator must not
-    /// write to the ambient <see cref="MessageState"/> (for example, recording
-    /// endpoint metadata). Callers that compose outside the Messaging page, like the
-    /// quick-send panel, set this so a drawer send never mutates state the page is
-    /// still using.
+    /// read the properties grid or framework inputs of the ambient
+    /// <see cref="MessageState"/>. Callers that compose outside the Messaging page, like
+    /// the quick-send panel, set this so a drawer send never carries what the page holds.
     /// </summary>
     public bool IsolateFromMessageState { get; init; }
 }

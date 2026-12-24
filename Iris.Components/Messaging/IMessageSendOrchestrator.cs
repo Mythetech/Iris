@@ -5,7 +5,7 @@ namespace Iris.Components.Messaging;
 /// <summary>
 /// Orchestrates a send operation: applies ambient <see cref="MessageState"/> for
 /// delay / repeat / framework / headers / properties, invokes
-/// <see cref="IMessageService.SendMessageAsync(string, string, string?, string?, System.Collections.Generic.Dictionary{string,string}?, System.Collections.Generic.Dictionary{string,string}?)"/>,
+/// <see cref="IMessageService.SendMessageAsync(string, string, string?, string?, System.Collections.Generic.Dictionary{string,string}?, System.Collections.Generic.Dictionary{string,string}?, string?)"/>,
 /// and updates progress state. Lives in Iris.Components so both /Messaging and the
 /// per-connection Send view call the same pipeline.
 /// </summary>

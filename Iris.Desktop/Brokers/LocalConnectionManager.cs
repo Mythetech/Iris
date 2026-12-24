@@ -29,6 +29,8 @@ namespace Iris.Desktop.Brokers;
 
 public class LocalConnectionManager : IBrokerService, IMessageService
 {
+    private const string DefaultEndpointType = "Queue";
+
     private readonly IBrokerConnectionManager _connectionManager;
     private readonly IMessageBus _bus;
     private readonly IFrameworkProvider _frameworks;
@@ -228,12 +230,14 @@ public class LocalConnectionManager : IBrokerService, IMessageService
 
     public async Task<Result<bool>> SendMessageAsync(string messageType, string messageJson, string? address,
         string? framework = default,
-        Dictionary<string, string>? properties = default, Dictionary<string, string>? headers = default)
+        Dictionary<string, string>? properties = default, Dictionary<string, string>? headers = default,
+        string? endpointType = default)
     {
         var message = new Message()
         {
             MessageType = messageType,
             Address = address,
+            EndpointType = endpointType,
             Data = messageJson,
             Framework = framework,
             Headers = headers,
@@ -249,6 +253,8 @@ public class LocalConnectionManager : IBrokerService, IMessageService
         var connection = await _connectionManager.GetConnectionAsync(message.Address);
         if (connection is null)
             return new Failure<bool>("Connection not found.");
+        if (string.IsNullOrWhiteSpace(message.MessageType))
+            return new Failure<bool>("Select an endpoint to send to.");
 
         var properties = message.Properties ?? new Dictionary<string, string>();
 
@@ -291,12 +297,9 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             FrameworkCompatibility.RemoveDropped(request, compatibility);
         }
 
-        request.Properties.TryGetValue("EndpointType", out string? endpointType);
-
-        if (!string.IsNullOrWhiteSpace(endpointType))
-        {
-            request.Properties.Remove("EndpointType");
-        }
+        var endpointType = string.IsNullOrWhiteSpace(message.EndpointType)
+            ? await FindEndpointTypeAsync(connection, message.MessageType)
+            : message.EndpointType;
 
         try
         {
@@ -305,7 +308,7 @@ public class LocalConnectionManager : IBrokerService, IMessageService
                     Address = message.Address,
                     Name = message.MessageType,
                     Provider = connection.Connector.Provider,
-                    Type = endpointType ?? "Queue"
+                    Type = endpointType ?? DefaultEndpointType
                 },
                 request);
         }
@@ -324,6 +327,7 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             Provider = connection.Connector.Provider,
             Message = request.Json,
             Endpoint = message.MessageType,
+            EndpointType = endpointType,
             Headers = request.Headers,
             Properties = request.Properties,
         };
@@ -331,6 +335,29 @@ public class LocalConnectionManager : IBrokerService, IMessageService
         await _bus.PublishAsync(evt);
 
         return Success<bool>.Create();
+    }
+
+    /// <summary>
+    /// Looks up what a target is when the caller does not know, as for older history. Null when
+    /// the broker has no such endpoint, or has several of different types.
+    /// </summary>
+    private async Task<string?> FindEndpointTypeAsync(IConnection connection, string name)
+    {
+        try
+        {
+            var types = (await connection.GetEndpointsAsync())
+                .Where(x => x.Name == name)
+                .Select(x => x.Type)
+                .Distinct()
+                .ToList();
+
+            return types.Count == 1 ? types[0] : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not look up the type of {Endpoint} on {Address}", name, connection.Address);
+            return null;
+        }
     }
 
     public Task<Result<IReadOnlyList<ReceivedMessageDto>>> PeekMessagesAsync(

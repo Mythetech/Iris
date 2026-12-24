@@ -210,7 +210,7 @@
 
     private void HandleSendClicked(Contracts.Brokers.Models.EndpointDetails endpoint)
     {
-        NavigationManager.NavigateTo($"/Messaging?Provider={endpoint.Address}&Endpoint={endpoint.Name}");
+        NavigationManager.NavigateTo(MessagingRoute.For(endpoint));
     }
 
     private Func<Contracts.Brokers.Models.EndpointDetails, bool> _quickFilter => x =>

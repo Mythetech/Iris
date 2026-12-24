@@ -83,11 +83,6 @@ public sealed class MessageSendOrchestrator : IMessageSendOrchestrator
             await HandleDelayAsync(delay, cancellationToken);
         }
 
-        if (!context.IsolateFromMessageState)
-        {
-            _messageState.SetEndpointMetadata(context.Endpoint);
-        }
-
         // An isolated send composes its own message: the ambient properties grid belongs to
         // the messaging page and must not ride along.
         var properties = context.IsolateFromMessageState
@@ -106,7 +101,8 @@ public sealed class MessageSendOrchestrator : IMessageSendOrchestrator
             context.Provider?.Address,
             frameworkName,
             properties,
-            context.Headers ?? _messageState.GetHeaders());
+            context.Headers ?? _messageState.GetHeaders(),
+            context.Endpoint?.Type);
     }
 
     private async Task HandleDelayAsync(int delay, CancellationToken cancellationToken)
