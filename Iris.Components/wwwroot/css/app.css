@@ -421,11 +421,6 @@ main {
     background-color: rgba(0,0,0,0.9);
 }
 
-.monaco-editor-container {
-    display: flex;
-    min-width: 100%;
-}
-
 .iris-card-body {
     background-color: rgba(0, 0, 0, 0.75);
     border-radius: 0px 0px 0.5em 0.5em;
@@ -519,10 +514,6 @@ main {
 
 .mud-splitter-content {
     overflow: visible;
-}
-
-.monaco-editor {
-    position: absolute !important;
 }
 
 .text-align-right {

@@ -1,13 +1,3 @@
-.monaco-editor .lines-content,
-.monaco-editor .view-line,
-.monaco-editor .view-lines {
-    -webkit-user-select: all!important;
-    -ms-user-select: all;
-    -khtml-user-select: all;
-    -moz-user-select: all;
-    -o-user-select: all;
-    user-select: all!important;
-}
 /* Replacing inline Style literals. MudDrawer, MudBreadcrumbs and MudDivider are
    component tags, so a scoped MainLayout.razor.css rule would never match. */
 .breadcrumbs-bare {

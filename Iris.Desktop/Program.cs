@@ -27,7 +27,6 @@ using Mythetech.Framework.Desktop;
 using Mythetech.Framework.Desktop.Hermes;
 using Mythetech.Framework.Desktop.Storage.LiteDb;
 using Mythetech.Framework.Desktop.Updates;
-using Mythetech.Framework.Infrastructure.Guards;
 using Mythetech.Framework.Infrastructure.Plugins;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Mythetech.Framework.Infrastructure.Initialization;
@@ -121,7 +120,6 @@ public class Program
             options.Channel = channel;
         });
         builder.Services.AddSingleton<StartupUpdateCheck>();
-        builder.Services.AddJsGuards();
         builder.Services.AddPluginStateProvider("Iris");
         builder.Services.AddPluginFramework();
         builder.Services.AddAsyncInitialization();

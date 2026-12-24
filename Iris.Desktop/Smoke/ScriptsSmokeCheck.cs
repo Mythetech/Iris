@@ -1,25 +1,32 @@
 using Microsoft.JSInterop;
-using Mythetech.Framework.Infrastructure.Guards;
 using Mythetech.Framework.Infrastructure.Smoke;
 
 namespace Iris.Desktop.Smoke;
 
 /// <summary>
-/// Passes when Monaco and the Chart.js scripts both loaded in the WebView. Neither renders on the home page
+/// Passes when the editor's module and the Chart.js scripts load in the WebView. Neither renders on the home page
 /// of a fresh install: the message editor is behind a navigation and the charts need a connection. A publish
 /// that drops or clobbers one of them, as the Chart.js publish layout once did, would otherwise pass the
 /// smoke run and break the first time someone opened the editor or connected a broker.
 /// </summary>
-public sealed class ScriptsSmokeCheck(IJSRuntime js, IJsGuardService guards) : ISmokeCheck
+public sealed class ScriptsSmokeCheck(IJSRuntime js) : ISmokeCheck
 {
-    private static readonly TimeSpan MonacoTimeout = TimeSpan.FromSeconds(8);
+    private const string EditorModule = "./_content/Mythetech.Editor/js/mt-editor.js";
 
     public string Name => "iris/scripts";
 
+    public TimeSpan Timeout => TimeSpan.FromSeconds(20);
+
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        if (!await guards.WaitForReadyAsync(js, "monaco", MonacoTimeout))
-            throw new InvalidOperationException("Monaco did not load, so the message editor cannot open");
+        try
+        {
+            await using var editor = await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, EditorModule);
+        }
+        catch (JSException ex)
+        {
+            throw new InvalidOperationException("The editor's module did not load, so the message editor cannot open", ex);
+        }
 
         string[] missing;
         try
