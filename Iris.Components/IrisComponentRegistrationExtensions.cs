@@ -16,6 +16,7 @@ using Iris.Sagas;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MudBlazor.Services;
+using Mythetech.Editor;
 using Toolbelt.Blazor.Extensions.DependencyInjection;
 
 namespace Iris.Components
@@ -86,6 +87,7 @@ namespace Iris.Components
                 config.SnackbarConfiguration.BackgroundBlurred = true;
                 config.PopoverOptions.OverflowBehavior = MudBlazor.OverflowBehavior.FlipNever;
             });
+            services.AddMythetechEditor();
             services.AddLoadingBarService();
             services.AddBreadcrumbService();
             services.AddViewTransition();

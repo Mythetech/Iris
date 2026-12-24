@@ -27,7 +27,7 @@ public class TemplatesState : ITemplatesState
     ///
     /// <para>
     /// The subscriber is the messaging editor, which resolves the template's expressions and
-    /// writes the result into a Monaco instance, both of which are async. Delivered through a
+    /// writes the result into the editor, both of which are async. Delivered through a
     /// <see cref="Func{T, TResult}"/> rather than an <see cref="Action"/> so that work is
     /// awaited: an async handler on an Action is async void, which swallows its exceptions
     /// and reports success to the button the user clicked.

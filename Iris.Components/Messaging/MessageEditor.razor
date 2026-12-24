@@ -1,8 +1,12 @@
+@using System.Text.Encodings.Web
 @using System.Text.Json
 @using Iris.Components.Shared.Snackbar
 @using Iris.Components.Theme
-@using Mythetech.Framework.Infrastructure.Guards
-<IrisCard Title="Editor" HeaderIcon="@IrisIcons.Editor" Class="flex-grow-1" Height="100%">
+@using Microsoft.Extensions.Logging
+@using Mythetech.Editor
+@using Mythetech.Editor.Core
+@implements IAsyncDisposable
+<IrisCard Title="Editor" HeaderIcon="@IrisIcons.Editor" Class="d-flex flex-column flex-grow-1" Height="100%">
     <ToolbarContent>
         <IconButton Name="@IrisIcons.Copy" Title="Copy to Clipboard" ButtonClicked="CopyData"/>
         <IconButton Name="@IrisIcons.ImportPackage" Title="Import from Package" ButtonClicked="OnImportFromPackage"/>
@@ -11,10 +15,13 @@
         <IconButton Name="@IrisIcons.AddTemplate" Title="Save As Template" ButtonClicked="SaveTemplateAsync"/>
     </ToolbarContent>
     <ChildContent>
-        <div class="d-flex pa-2" style="height:96%;">
-            <JsGuard Name="monaco">
-                <StandaloneCodeEditor @ref="_editor" Id="messaging-editor" ConstructionOptions="EditorConstructionOptions" />
-            </JsGuard>
+        <div class="message-editor">
+            <MtCodeEditor @ref="_editor"
+                          Document="@_document"
+                          Language="EditorLanguage.Json"
+                          Options="@Options"
+                          Formatting="@Json"
+                          DocumentSymbols="@Json" />
         </div>
     </ChildContent>
 </IrisCard>
@@ -23,90 +30,124 @@
 
     [Inject] public ISnackbar Snackbar { get; set; } = default!;
 
-    [Inject] public IrisAppState AppState { get; set; } = default!;
+    [Inject] private ILogger<MessageEditor> Logger { get; set; } = default!;
 
     [Parameter] public EventCallback<string> OnTemplateSaved { get; set; } = default!;
 
     [Parameter] public EventCallback OnCreateSampleData { get; set; } = default!;
 
     [Parameter] public EventCallback OnImportFromPackage { get; set; } = default!;
-    
-    private StandaloneCodeEditor _editor = default!;
-    
-    private readonly System.Text.Json.JsonSerializerOptions _options = new()
-    {
-        WriteIndented = true,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
 
     private const string DefaultJson = "{\n" +
                                   "\n" +
                                   "}";
 
-    private StandaloneEditorConstructionOptions EditorConstructionOptions(StandaloneCodeEditor editor)
+    private static readonly TimeSpan CheckDelay = TimeSpan.FromMilliseconds(400);
+
+    private static readonly EditorOptions Options = new(TabSize: 2, CompleteWhileTyping: false, WordBasedSuggestions: true);
+
+    private static readonly JsonLanguageService Json = new();
+
+    private static readonly MessageJson Checks = new();
+
+    private static readonly JsonSerializerOptions Indented = new()
     {
-        return new StandaloneEditorConstructionOptions
-        {
-            AutomaticLayout = true,
-            Theme = AppState.IsDarkMode ? "vs-dark" : "vs",
-            Language = "json",
-            Value = DefaultJson
-        };
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private MtCodeEditor? _editor;
+
+    private EditorDocument _document = new(DefaultJson);
+
+    private EditorDocument? _checked;
+
+    private readonly List<EditorDocument> _replaced = [];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_checked == _document)
+            return;
+
+        var document = _checked = _document;
+        await CloseReplacedAsync();
+
+        await DiagnosticsRunner.RunAsync(document, Checks, JsonLanguageService.Source, CheckDelay, TimeProvider.System, CancellationToken.None);
     }
 
     private async Task SaveTemplateAsync()
     {
-        var json = await _editor.GetValue();
-
-        await OnTemplateSaved.InvokeAsync(json ?? DefaultJson);
+        await OnTemplateSaved.InvokeAsync(await GetTextAsync());
     }
 
     private async Task FormatDocumentAsync()
     {
-        try
-        {
-            await _editor.Trigger("messaging-editor", "editor.action.formatDocument", "");
-        }
-        catch
-        {
-            
-        }
+        if (_editor is null)
+            return;
+
+        await _editor.FormatAsync();
+
+        if (await MessageJson.HasSyntaxErrorAsync(_document.Snapshot(), CancellationToken.None))
+            Snackbar.AddIrisNotification("The message can't be formatted until its JSON is valid", Severity.Warning);
     }
 
-    public async Task<string?> GetTextAsync()
+    public async Task<string> GetTextAsync()
     {
-        return await _editor.GetValue(false, default!);
+        // What was just typed is still on its way from the page.
+        if (_editor is not null && !await _editor.CheckSyncAsync())
+            Logger.LogWarning("The message editor didn't confirm its text, so what was typed last may be missing");
+
+        return _document.Text;
     }
-    
+
+    /// <summary>
+    /// Replaces the message with <paramref name="text"/>, indented. Text that can't be read as JSON leaves it as it is.
+    /// </summary>
     public async Task SetTextAsync(string? text)
     {
+        if (Indent(text) is not { } json)
+            return;
+
+        await InvokeAsync(() =>
+        {
+            _replaced.Add(_document);
+            _document = new EditorDocument(json);
+            StateHasChanged();
+        });
+    }
+
+    private static string? Indent(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
         try
         {
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                await _editor.SetValue(Deserialize(Serialize(JsonDocument.Parse(text))));
-            }
+            using var json = JsonDocument.Parse(text);
+            return JsonSerializer.Serialize(json, Indented);
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
+            return null;
         }
-    }
-
-    private string Deserialize(string text)
-    {
-        return JsonSerializer.Deserialize<object>(text, _options).ToString();
-    }
-
-    private string Serialize(JsonDocument doc)
-    {
-        return JsonSerializer.Serialize(doc, _options);
     }
 
     private async Task CopyData()
     {
-        string text = await _editor.GetValue();
-        await JsApiService.CopyToClipboardAsync(text);
+        await JsApiService.CopyToClipboardAsync(await GetTextAsync());
         Snackbar.AddIrisNotification("Copied message to clipboard!", Severity.Success);
     }
-   
+
+    private async Task CloseReplacedAsync()
+    {
+        var replaced = _replaced.ToList();
+        _replaced.Clear();
+        await Task.WhenAll(replaced.Select(d => d.CloseAsync()));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await CloseReplacedAsync();
+        await _document.CloseAsync();
+    }
 }

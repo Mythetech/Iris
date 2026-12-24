@@ -1,0 +1,7 @@
+.message-editor {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 8px;
+    /* A long line scrolls in the editor instead of widening the card. */
+    contain: inline-size;
+}

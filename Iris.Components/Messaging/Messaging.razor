@@ -221,7 +221,7 @@
 
         StateHasChanged();
 
-        string json = await _editor.GetTextAsync() ?? "";
+        string json = await _editor.GetTextAsync();
 
         // Per-iteration progress: matches the pre-extraction behaviour where every
         // send in a Repeat run surfaced its own success/failure snackbar.

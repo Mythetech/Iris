@@ -1,7 +1,10 @@
-﻿using Bunit;
+﻿using System.Reflection;
+using System.Text.Json;
+using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
+using Mythetech.Editor;
 
 namespace Iris.Components.Test
 {
@@ -10,6 +13,9 @@ namespace Iris.Components.Test
     /// </summary>
     public class IrisTestContext : BunitContext
     {
+        private const string EditorModule = "http://localhost/_content/Mythetech.Editor/js/mt-editor.js";
+        private const string AttachResult = "Mythetech.Editor.Interop.AttachResult";
+
         public IrisTestContext()
         {
             Services.AddMudServices();
@@ -32,6 +38,27 @@ namespace Iris.Components.Test
             JSInterop.Setup<int>("mudpopoverHelper.countProviders", _ => true).SetResult(1);
             return Render<MudPopoverProvider>();
         }
+
+        /// <summary>
+        /// Opt in from a test class whose component renders a code editor. Call it before
+        /// AddPopoverProvider, which locks service registration.
+        /// </summary>
+        /// <returns>The editor's side in the browser, for a test to answer its calls.</returns>
+        protected BunitJSInterop AddEditor()
+        {
+            Services.AddMythetechEditor();
+
+            var view = JSInterop.SetupModule(EditorModule).SetupModule("createView", _ => true);
+            typeof(IrisTestContext).GetMethod(nameof(AnswerAttach), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(typeof(MtCodeEditor).Assembly.GetType(AttachResult, throwOnError: true)!)
+                .Invoke(null, [view]);
+            return view;
+        }
+
+        // The result type is internal, and Loose mode would answer with a null the real script never returns.
+        private static void AnswerAttach<TResult>(BunitJSInterop view) =>
+            view.Setup<TResult>("attachDocument", _ => true)
+                .SetResult(JsonSerializer.Deserialize<TResult>("""{"Reused":false,"ClientId":"view","Version":0}""")!);
     }
 }
 

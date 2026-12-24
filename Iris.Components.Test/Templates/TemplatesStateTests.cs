@@ -229,7 +229,7 @@ public class TemplatesStateTests
         Template? announced = null;
         var finished = false;
 
-        // The real subscriber resolves expressions and writes into Monaco, both async. The
+        // The real subscriber resolves expressions and writes into the editor, both async. The
         // yield here stands in for that: a handler on an Action would have been async void,
         // and the assertion below would run while it was still going.
         state.TemplateLoaded += async t =>

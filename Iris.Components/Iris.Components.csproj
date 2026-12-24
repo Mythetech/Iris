@@ -7,6 +7,7 @@
     
     <ItemGroup>
       <PackageReference Include="BlazorMonaco" />
+      <PackageReference Include="Mythetech.Editor" />
       <PackageReference Include="Mythetech.Framework" />
       <PackageReference Include="PSC.Blazor.Components.Chartjs" />
       <PackageReference Include="Toolbelt.Blazor.LoadingBar" />

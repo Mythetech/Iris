@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every provider and from every place it is opened
 - Switching provider in the Add Connection dialog starts from empty fields; values typed
   for one provider are no longer carried into the next
+- The message editor is the Mythetech editor instead of Monaco. It follows the app's theme,
+  marks comments and trailing commas, which JSON doesn't allow, and says when a message can't
+  be formatted because its JSON is broken
 - The panels of the Messaging, Sagas and template editor pages can be resized with the arrow
   keys, and a double-click on the bar between them evens them out
 
