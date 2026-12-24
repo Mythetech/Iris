@@ -360,6 +360,34 @@ public class LocalConnectionManager : IBrokerService, IMessageService
         }
     }
 
+    public async Task<Result<string?>> GetDeadLetterQueueNameAsync(
+        string address, string endpointName, CancellationToken cancellationToken = default)
+    {
+        var connection = await _connectionManager.GetConnectionAsync(address);
+        if (connection is null)
+            return new Failure<string?>("Connection not found.");
+        if (connection is not IDeadLetterLocator locator)
+            return new Success<string?>(null);
+
+        try
+        {
+            return new Success<string?>(
+                await locator.FindDeadLetterQueueAsync(QueueAt(connection, endpointName), cancellationToken));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new Failure<string?>($"dead-letter lookup failed: {ex.Message}");
+        }
+    }
+
+    private static Iris.Brokers.EndpointDetails QueueAt(IConnection connection, string name) => new()
+    {
+        Address = connection.Address,
+        Name = name,
+        Provider = connection.Connector.Provider,
+        Type = DefaultEndpointType,
+    };
+
     public Task<Result<IReadOnlyList<ReceivedMessageDto>>> PeekMessagesAsync(
         string address, string endpointName, int count, CancellationToken cancellationToken = default)
         => ReadAsync<IMessagePeeker>(
@@ -404,13 +432,7 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             return new Failure<IReadOnlyList<ReceivedMessageDto>>(
                 $"{connection.Connector.Provider} does not support {operationName}.");
 
-        var endpoint = new Iris.Brokers.EndpointDetails
-        {
-            Address = address,
-            Name = endpointName,
-            Provider = connection.Connector.Provider,
-            Type = "Queue",
-        };
+        var endpoint = QueueAt(connection, endpointName);
 
         try
         {

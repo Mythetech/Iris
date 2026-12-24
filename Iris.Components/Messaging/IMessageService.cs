@@ -43,6 +43,15 @@ namespace Iris.Components.Messaging
             CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Names the queue dead-letter reads of <paramref name="endpointName"/> go to, or null when
+        /// there is none to name. A failure means a dead-letter read would be refused too.
+        /// </summary>
+        public Task<Result<string?>> GetDeadLetterQueueNameAsync(
+            string address,
+            string endpointName,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Destructively consume up to <paramref name="count"/> messages from the dead-letter sub-queue.
         /// This is irrevocable: messages are auto-acknowledged before return.
         /// Returns a failure result if the broker does not expose a receivable DLQ.

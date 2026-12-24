@@ -63,6 +63,18 @@ public interface IDeadLetterPeeker : IMessageReader
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Names the queue a dead-letter read goes to, for brokers where it is an ordinary queue
+/// that other queues may share. Brokers with a private sub-queue have nothing to name.
+/// </summary>
+public interface IDeadLetterLocator
+{
+    /// <summary>The queue <paramref name="endpoint"/>'s dead letters are read from, or null when it has none.</summary>
+    Task<string?> FindDeadLetterQueueAsync(
+        EndpointDetails endpoint,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>Destructive read from the broker's dead-letter sub-queue (auto-ack).</summary>
 public interface IDeadLetterReceiver : IMessageReader
 {

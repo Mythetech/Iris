@@ -14,7 +14,7 @@ using ReceivedMessage = Iris.Brokers.Models.ReceivedMessage;
 
 namespace Iris.Brokers.Google;
 
-public class PubSubConnection : IConnection, IHeaderCarrier, IMessageReceiver, IDeadLetterReceiver, IEndpointInspector
+public class PubSubConnection : IConnection, IHeaderCarrier, IMessageReceiver, IDeadLetterReceiver, IDeadLetterLocator, IEndpointInspector
 {
     public const string TopicType = "Topic";
     public const string SubscriptionType = "Subscription";
@@ -162,28 +162,11 @@ public class PubSubConnection : IConnection, IHeaderCarrier, IMessageReceiver, I
     {
         try
         {
-            var subscription = await _subscriber.GetSubscriptionAsync(SubscriptionPath(endpoint.Name), Admin(cancellationToken));
-            var deadLetterTopic = subscription.DeadLetterPolicy?.DeadLetterTopic;
+            var deadLetters = await ResolveDeadLetterSubscriptionAsync(endpoint, cancellationToken);
 
-            // No policy means no dead-letter topic exists, so "nothing" is the honest answer,
-            // as it is for an SQS queue with no redrive policy.
-            if (string.IsNullOrEmpty(deadLetterTopic))
-                return [];
-
-            var candidates = await ListTopicSubscriptionsAsync(deadLetterTopic, cancellationToken);
-
-            return candidates.Count switch
-            {
-                // Not an empty list: Pub/Sub discards what is published to a topic with no
-                // subscription, so "no dead letters" would be a lie.
-                0 => throw new InvalidOperationException(
-                    $"Dead-letter topic '{DisplayName(deadLetterTopic)}' has no subscription, so its messages cannot be read. Create a subscription on it in Google Cloud to read them."),
-                1 => await PullAndAcknowledgeAsync(candidates[0], count, ReadSource.DeadLetter, cancellationToken),
-                // The read is destructive, so picking one would take messages from a consumer
-                // the user did not choose.
-                _ => throw new InvalidOperationException(
-                    $"Dead-letter topic '{DisplayName(deadLetterTopic)}' has several subscriptions: {string.Join(", ", candidates.Select(DisplayName))}. Receive from the one you want directly."),
-            };
+            return deadLetters is null
+                ? []
+                : await PullAndAcknowledgeAsync(deadLetters, count, ReadSource.DeadLetter, cancellationToken);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
@@ -193,6 +176,51 @@ public class PubSubConnection : IConnection, IHeaderCarrier, IMessageReceiver, I
         {
             throw Translate(ex, PubSubOperation.Pull, cancellationToken);
         }
+    }
+
+    public async Task<string?> FindDeadLetterQueueAsync(
+        EndpointDetails endpoint, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var deadLetters = await ResolveDeadLetterSubscriptionAsync(endpoint, cancellationToken);
+            return deadLetters is null ? null : DisplayName(deadLetters);
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            throw await DescribeMissingSubscriptionAsync(endpoint.Name, ex, cancellationToken);
+        }
+        catch (RpcException ex)
+        {
+            throw Translate(ex, PubSubOperation.Pull, cancellationToken);
+        }
+    }
+
+    private async Task<string?> ResolveDeadLetterSubscriptionAsync(
+        EndpointDetails endpoint, CancellationToken cancellationToken)
+    {
+        var subscription = await _subscriber.GetSubscriptionAsync(SubscriptionPath(endpoint.Name), Admin(cancellationToken));
+        var deadLetterTopic = subscription.DeadLetterPolicy?.DeadLetterTopic;
+
+        // No policy means no dead-letter topic exists, so "nothing" is the honest answer,
+        // as it is for an SQS queue with no redrive policy.
+        if (string.IsNullOrEmpty(deadLetterTopic))
+            return null;
+
+        var candidates = await ListTopicSubscriptionsAsync(deadLetterTopic, cancellationToken);
+
+        return candidates.Count switch
+        {
+            // Not an empty list: Pub/Sub discards what is published to a topic with no
+            // subscription, so "no dead letters" would be a lie.
+            0 => throw new InvalidOperationException(
+                $"Dead-letter topic '{DisplayName(deadLetterTopic)}' has no subscription, so its messages cannot be read. Create a subscription on it in Google Cloud to read them."),
+            1 => candidates[0],
+            // The read is destructive, so picking one would take messages from a consumer
+            // the user did not choose.
+            _ => throw new InvalidOperationException(
+                $"Dead-letter topic '{DisplayName(deadLetterTopic)}' has several subscriptions: {string.Join(", ", candidates.Select(DisplayName))}. Receive from the one you want directly."),
+        };
     }
 
     public async Task<EndpointPropertiesDto> InspectAsync(

@@ -28,7 +28,7 @@ public class MessageReaderDialogTests : IrisTestContext
 
     public MessageReaderDialogTests()
     {
-        _messages.ReceiveMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>())
+        _messages.ReceiveMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new Success<IReadOnlyList<ReceivedMessageDto>>([]));
 
         Services.AddSingleton(_messages);
@@ -37,7 +37,7 @@ public class MessageReaderDialogTests : IrisTestContext
 
     // MudDialog renders through the provider rather than in place, so the reader produces
     // no markup at all unless it is shown the way the app shows it.
-    private async Task<IRenderedComponent<MudDialogProvider>> ShowReaderAsync()
+    private async Task<IRenderedComponent<MudDialogProvider>> ShowReaderAsync(bool canReadDeadLetters = false)
     {
         AddPopoverProvider();
 
@@ -47,7 +47,7 @@ public class MessageReaderDialogTests : IrisTestContext
         var parameters = new DialogParameters
         {
             { nameof(MessageReaderDialog.Endpoint), Queue },
-            { nameof(MessageReaderDialog.Capabilities), new ReaderCapabilitiesDto(false, true, false, false, 0, 10) },
+            { nameof(MessageReaderDialog.Capabilities), new ReaderCapabilitiesDto(false, true, false, canReadDeadLetters, 0, 10) },
         };
 
         await provider.InvokeAsync(() => dialogs.ShowAsync<MessageReaderDialog>("Read orders", parameters));
@@ -75,7 +75,7 @@ public class MessageReaderDialogTests : IrisTestContext
         await click;
 
         await _messages.DidNotReceive()
-            .ReceiveMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>());
+            .ReceiveMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     // Timed out rather than left to hang: if the guard is ever removed, the click
@@ -93,6 +93,63 @@ public class MessageReaderDialogTests : IrisTestContext
         await ButtonSaying(provider, "Receive").ClickAsync(new());
 
         provider.Markup.Should().NotContain("Confirm receive");
-        await _messages.Received(1).ReceiveMessagesAsync(Queue.Address, Queue.Name, Arg.Any<int>());
+        await _messages.Received(1).ReceiveMessagesAsync(Queue.Address, Queue.Name, Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    private async Task<IRenderedComponent<MudDialogProvider>> ShowDeadLettersAsync(Result<string?> deadLetterQueue)
+    {
+        _messages.GetDeadLetterQueueNameAsync(Queue.Address, Queue.Name).Returns(deadLetterQueue);
+
+        var provider = await ShowReaderAsync(canReadDeadLetters: true);
+        await provider.Find("input[type=checkbox]").ChangeAsync(new() { Value = true });
+        return provider;
+    }
+
+    [Fact(DisplayName = "The dead-letter prompt names the queue that loses messages, and says it may be shared")]
+    public async Task Dead_letter_prompt_names_the_queue()
+    {
+        var provider = await ShowDeadLettersAsync(new Success<string?>("shared.dlq"));
+
+        var click = ButtonSaying(provider, "Receive").ClickAsync(new());
+
+        provider.Markup.Should().Contain("shared.dlq").And.Contain("other queues");
+
+        await ButtonSaying(provider, "Cancel").ClickAsync(new());
+        await click;
+
+        await _messages.DidNotReceiveWithAnyArgs().ReceiveDeadLetterMessagesAsync(default!, default!, default);
+    }
+
+    [Fact(DisplayName = "A dead-letter queue that cannot be told apart is reported, not offered", Timeout = 15000)]
+    public async Task Ambiguous_dead_letter_queue_stops_the_receive()
+    {
+        var provider = await ShowDeadLettersAsync(new Failure<string?>("bound to: a.dlq, b.dlq"));
+
+        await ButtonSaying(provider, "Receive").ClickAsync(new());
+
+        provider.Markup.Should().NotContain("Confirm receive");
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.Should().ContainSingle()
+            .Which.Message.Should().Contain("a.dlq");
+        await _messages.DidNotReceiveWithAnyArgs().ReceiveDeadLetterMessagesAsync(default!, default!, default);
+    }
+
+    [Fact(DisplayName = "What the prompt named is what is read, whatever changes while it is looked up", Timeout = 15000)]
+    public async Task The_prompt_and_the_read_agree()
+    {
+        var lookup = new TaskCompletionSource<Result<string?>>();
+        var provider = await ShowReaderAsync(canReadDeadLetters: true);
+        _messages.GetDeadLetterQueueNameAsync(Queue.Address, Queue.Name).ReturnsForAnyArgs(lookup.Task);
+        await provider.Find("input[type=checkbox]").ChangeAsync(new() { Value = true });
+
+        var click = ButtonSaying(provider, "Receive").ClickAsync(new());
+        await provider.Find("input[type=checkbox]").ChangeAsync(new() { Value = false });
+        await provider.InvokeAsync(() => lookup.SetResult(new Success<string?>("orders.dlq")));
+        provider.WaitForAssertion(() => provider.Markup.Should().Contain("from orders.dlq"));
+
+        await provider.FindAll("button").Last(b => b.TextContent.Trim() == "Receive").ClickAsync(new());
+        await click;
+
+        await _messages.ReceivedWithAnyArgs(1).ReceiveDeadLetterMessagesAsync(default!, default!, default, default);
+        await _messages.DidNotReceiveWithAnyArgs().ReceiveMessagesAsync(default!, default!, default, default);
     }
 }

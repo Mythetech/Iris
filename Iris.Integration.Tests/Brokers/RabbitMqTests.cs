@@ -259,8 +259,123 @@ namespace Iris.Integration.Tests.Brokers
             afterReceive.Should().BeEmpty();
         }
 
+        /// <summary>
+        /// Two source queues that expire into one direct exchange, each with a dead-letter queue
+        /// of its own, which is the usual way to share a dead-letter exchange.
+        /// </summary>
+        private async Task<(IConnection Connection, Func<string, Task<long>> Depth)> SharedDlxAsync(string prefix, bool withRoutingKeys)
+        {
+            var connection = await CreateAndSeedAsync($"{prefix}-orders-dlq", 0, TestContext.Current.CancellationToken);
+            var mgmt = new ManagementClient(
+                new Uri($"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}"), "guest", "guest");
+            var vhost = await mgmt.GetVhostAsync("/");
+            var dlx = $"{prefix}-dlx";
+
+            await mgmt.CreateExchangeAsync(vhost, dlx,
+                new EasyNetQ.Management.Client.Model.ExchangeInfo(Type: "direct", AutoDelete: false, Durable: true));
+
+            foreach (var name in new[] { "orders", "payments" })
+            {
+                await mgmt.CreateQueueAsync(vhost, $"{prefix}-{name}-dlq",
+                    new EasyNetQ.Management.Client.Model.QueueInfo(AutoDelete: false, Durable: true, Arguments: null));
+                await mgmt.CreateQueueBindingAsync(vhost, dlx, $"{prefix}-{name}-dlq",
+                    new EasyNetQ.Management.Client.Model.BindingInfo(RoutingKey: $"{name}-dead"));
+
+                var arguments = new Dictionary<string, object?> { ["x-dead-letter-exchange"] = dlx, ["x-message-ttl"] = 100 };
+                if (withRoutingKeys)
+                    arguments["x-dead-letter-routing-key"] = $"{name}-dead";
+                await mgmt.CreateQueueAsync(vhost, $"{prefix}-{name}",
+                    new EasyNetQ.Management.Client.Model.QueueInfo(AutoDelete: false, Durable: true, Arguments: arguments));
+
+                // Straight into each dead-letter queue: without a routing key nothing would reach it.
+                await connection.SendAsync(
+                    Queue($"{prefix}-{(withRoutingKeys ? name : name + "-dlq")}"),
+                    MessageRequest.Create(messageType: name, json: $"\"{name}\"", generateIrisHeaders: false));
+            }
+
+            async Task<long> DepthAsync(string name) =>
+                (await mgmt.GetQueueAsync(vhost, $"{prefix}-{name}")).Messages;
+
+            await Eventually.Async(
+                async _ => await DepthAsync("orders-dlq") + await DepthAsync("payments-dlq"),
+                total => total == 2,
+                "each dead-letter queue holds its own message",
+                TestContext.Current.CancellationToken);
+
+            return (connection, DepthAsync);
+        }
+
         private static EndpointDetails Queue(string name) =>
             new() { Provider = "rabbitmq", Address = "", Type = "Queue", Name = name };
+
+        [Fact(DisplayName = "ReceiveDeadLetter takes this queue's dead letters and leaves its neighbour's", Timeout = 120000)]
+        public async Task ReceiveDeadLetter_reads_only_its_own_queue()
+        {
+            var (connection, depth) = await SharedDlxAsync("iris-shared-dlx", withRoutingKeys: true);
+
+            var received = await ((IDeadLetterReceiver)connection)
+                .ReceiveDeadLetterAsync(Queue("iris-shared-dlx-payments"), 10, TestContext.Current.CancellationToken);
+
+            received.Should().ContainSingle().Which.Body.Should().Be("\"payments\"");
+            await Eventually.Async(_ => depth("payments-dlq"), n => n == 0, "the received message is gone", TestContext.Current.CancellationToken);
+            (await depth("orders-dlq")).Should().Be(1);
+        }
+
+        [Fact(DisplayName = "ReceiveDeadLetter deletes nothing when it cannot tell the queues apart", Timeout = 120000)]
+        public async Task ReceiveDeadLetter_refuses_to_guess()
+        {
+            var (connection, _) = await SharedDlxAsync("iris-unclear-dlx", withRoutingKeys: false);
+
+            var act = () => ((IDeadLetterReceiver)connection)
+                .ReceiveDeadLetterAsync(Queue("iris-unclear-dlx-payments"), 10, TestContext.Current.CancellationToken);
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+
+            foreach (var name in new[] { "orders", "payments" })
+            {
+                (await ((IMessagePeeker)connection).PeekAsync(Queue($"iris-unclear-dlx-{name}-dlq"), 10, TestContext.Current.CancellationToken))
+                    .Should().ContainSingle();
+            }
+        }
+
+        [Fact(DisplayName = "ReceiveDeadLetter follows a routing key set by a policy", Timeout = 120000)]
+        public async Task ReceiveDeadLetter_follows_a_policy()
+        {
+            const string queue = "iris-policy-payments";
+            var (connection, _) = await SharedDlxAsync("iris-policy-dlx", withRoutingKeys: false);
+            var mgmt = new ManagementClient(
+                new Uri($"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}"), "guest", "guest");
+            var vhost = await mgmt.GetVhostAsync("/");
+
+            using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}") };
+            http.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String("guest:guest"u8));
+            using var body = new StringContent(
+                $$"""{"pattern":"^{{queue}}$","apply-to":"queues","definition":{"dead-letter-routing-key":"payments-dead"} }""",
+                System.Text.Encoding.UTF8, "application/json");
+            (await http.PutAsync("/api/policies/%2F/iris-dead-key", body, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+
+            await mgmt.CreateQueueAsync(vhost, queue,
+                new EasyNetQ.Management.Client.Model.QueueInfo(AutoDelete: false, Durable: true, Arguments:
+                    new Dictionary<string, object?> { ["x-dead-letter-exchange"] = "iris-policy-dlx-dlx", ["x-message-ttl"] = 100 }));
+
+            var located = await Eventually.Async(
+                async _ =>
+                {
+                    try
+                    {
+                        return await ((IDeadLetterLocator)connection).FindDeadLetterQueueAsync(Queue(queue));
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        return null;
+                    }
+                },
+                name => name is not null,
+                "the policy reaches the queue",
+                TestContext.Current.CancellationToken);
+
+            located.Should().Be("iris-policy-dlx-payments-dlq");
+        }
 
         [Fact(DisplayName = "A message sent to an exchange reaches the queues bound to it", Timeout = 120000)]
         public async Task Send_to_exchange_is_routed()

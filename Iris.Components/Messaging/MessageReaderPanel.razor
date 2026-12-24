@@ -156,13 +156,19 @@
     /// </summary>
     private async Task ConfirmReceive()
     {
+        // The controls stay live while the prompt is prepared, and it has to describe this read.
+        var (endpoint, deadLetters, count) = (Endpoint, _dlq, _count);
+
         if (BrokerSettings.RequireConfirmationOnDestructiveRead)
         {
+            var source = deadLetters ? await DescribeDeadLetterQueueAsync(endpoint) : endpoint.Name;
+            if (source is null) return;
+
             var confirm = await DialogService.ShowMessageBoxAsync(
                 new MessageBoxOptions
                 {
                     Title = "Confirm receive",
-                    Message = $"This will remove up to {_count} messages from {Endpoint.Name}. Continue?",
+                    Message = $"This will remove up to {count} messages from {source}. Continue?",
                     YesText = "Receive",
                     CancelText = "Cancel",
                 });
@@ -173,10 +179,35 @@
         _loading = true;
         try
         {
-            var result = _dlq
-                ? await MessageService.ReceiveDeadLetterMessagesAsync(Endpoint.Address, Endpoint.Name, _count)
-                : await MessageService.ReceiveMessagesAsync(Endpoint.Address, Endpoint.Name, _count);
+            var result = deadLetters
+                ? await MessageService.ReceiveDeadLetterMessagesAsync(endpoint.Address, endpoint.Name, count)
+                : await MessageService.ReceiveMessagesAsync(endpoint.Address, endpoint.Name, count);
             HandleResult(result);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // A dead-letter queue is often shared, so the prompt names the queue that loses messages
+    // rather than the one on screen. Null when a receive would be refused, already reported.
+    private async Task<string?> DescribeDeadLetterQueueAsync(EndpointDetails endpoint)
+    {
+        _loading = true;
+        try
+        {
+            var result = await MessageService.GetDeadLetterQueueNameAsync(endpoint.Address, endpoint.Name);
+
+            if (result.Error)
+            {
+                Snackbar.Add(result.Message, Severity.Error);
+                return null;
+            }
+
+            return result.Value is null
+                ? $"the dead-letter queue of {endpoint.Name}"
+                : $"{result.Value}, including any that other queues sent there";
         }
         finally
         {
