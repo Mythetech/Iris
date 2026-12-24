@@ -156,15 +156,12 @@ namespace Iris.Brokers.Amazon
             var response = await _client.ReceiveMessageAsync(request, cancellationToken);
             var messages = response.Messages ?? new List<Message>();
 
-            // Synthesize ReceiveAndDelete semantics by deleting each message
-            // we pulled. SQS has no atomic receive-and-delete.
-            if (messages.Count > 0)
-            {
-                await Task.WhenAll(messages.Select(m =>
-                    _client.DeleteMessageAsync(queueUrl, m.ReceiptHandle, cancellationToken)));
-            }
-
-            return messages.Select(m => Map(m, source)).ToList();
+            // SQS has no atomic receive-and-delete, so each message is deleted after it is read.
+            return await DestructiveRead.CompleteAsync(
+                messages,
+                m => Map(m, source),
+                m => _client.DeleteMessageAsync(queueUrl, m.ReceiptHandle, CancellationToken.None),
+                cancellationToken);
         }
 
         private ReceivedMessage Map(Message m, ReadSource source)

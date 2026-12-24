@@ -4,6 +4,7 @@ using FluentAssertions;
 using Iris.Components.Brokers;
 using Iris.Components.Messaging;
 using Iris.Contracts.Brokers.Models;
+using Iris.Contracts.Messaging;
 using Iris.Contracts.Messaging.Models;
 using Iris.Contracts.Results;
 using Microsoft.Extensions.DependencyInjection;
@@ -133,6 +134,24 @@ public class MessageReaderDialogTests : IrisTestContext
         await _messages.DidNotReceiveWithAnyArgs().ReceiveDeadLetterMessagesAsync(default!, default!, default);
     }
 
+    [Fact(DisplayName = "A message the broker kept is pointed out", Timeout = 15000)]
+    public async Task Messages_left_in_the_queue_are_pointed_out()
+    {
+        _settings.RequireConfirmationOnDestructiveRead = false;
+        _messages.ReceiveMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new Success<IReadOnlyList<ReceivedMessageDto>>(
+            [
+                new() { Body = "gone" },
+                new() { Body = "kept", Headers = new() { [IrisHeaders.NotRemoved] = "" } },
+            ]));
+
+        var provider = await ShowReaderAsync();
+        await ButtonSaying(provider, "Receive").ClickAsync(new());
+
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.Should().ContainSingle()
+            .Which.Message.Should().StartWith("1 of 2 messages");
+    }
+
     [Fact(DisplayName = "What the prompt named is what is read, whatever changes while it is looked up", Timeout = 15000)]
     public async Task The_prompt_and_the_read_agree()
     {
@@ -151,5 +170,27 @@ public class MessageReaderDialogTests : IrisTestContext
 
         await _messages.ReceivedWithAnyArgs(1).ReceiveDeadLetterMessagesAsync(default!, default!, default, default);
         await _messages.DidNotReceiveWithAnyArgs().ReceiveMessagesAsync(default!, default!, default, default);
+    }
+
+    [Fact(DisplayName = "Closing the reader stops a receive that is still waiting", Timeout = 15000)]
+    public async Task Closing_cancels_the_receive()
+    {
+        _settings.RequireConfirmationOnDestructiveRead = false;
+        var waiting = new TaskCompletionSource<Result<IReadOnlyList<ReceivedMessageDto>>>();
+        var token = CancellationToken.None;
+        _messages.ReceiveMessagesAsync(default!, default!, default, default).ReturnsForAnyArgs(call =>
+        {
+            token = call.Arg<CancellationToken>();
+            return waiting.Task;
+        });
+
+        var provider = await ShowReaderAsync();
+        var click = ButtonSaying(provider, "Receive").ClickAsync(new());
+        await ButtonSaying(provider, "Close").ClickAsync(new());
+
+        provider.WaitForAssertion(() => token.IsCancellationRequested.Should().BeTrue());
+
+        waiting.SetCanceled(token);
+        await click;
     }
 }

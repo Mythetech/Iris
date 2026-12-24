@@ -223,6 +223,21 @@ public class PubSubConnectionTests
         await _subscriber.DidNotReceive().AcknowledgeAsync(Arg.Any<string>(), Arg.Any<IEnumerable<string>>(), Arg.Any<CallSettings>());
     }
 
+    [Fact]
+    public async Task Receive_shows_what_it_pulled_when_the_acknowledgement_fails()
+    {
+        _subscriber
+            .PullAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CallSettings>())
+            .Returns(new PullResponse { ReceivedMessages = { Received("a", "{}") } });
+        _subscriber
+            .AcknowledgeAsync(Arg.Any<string>(), Arg.Any<IEnumerable<string>>(), Arg.Any<CallSettings>())
+            .ThrowsAsync(Rpc(StatusCode.Unavailable));
+
+        var messages = await Connection().ReceiveAsync(Endpoint("orders-sub"), 10, TestContext.Current.CancellationToken);
+
+        messages.Should().ContainSingle().Which.Headers.Should().ContainKey("iris.not_removed");
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(-5, 1)]

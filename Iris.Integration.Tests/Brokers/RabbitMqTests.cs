@@ -402,6 +402,42 @@ namespace Iris.Integration.Tests.Brokers
             received.Should().ContainSingle();
         }
 
+        [Fact(DisplayName = "Receive shows bare, nested-header and binary messages alike", Timeout = 120000)]
+        public async Task Receive_maps_unusual_messages()
+        {
+            const string queue = "iris-unusual";
+            var connection = await CreateAndSeedAsync(queue, 0, TestContext.Current.CancellationToken);
+            var mgmt = new ManagementClient(
+                new Uri($"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}"), "guest", "guest");
+
+            await mgmt.PublishAsync("/", "amq.default", new EasyNetQ.Management.Client.Model.PublishInfo(queue, "bare"));
+            await mgmt.PublishAsync("/", "amq.default", new EasyNetQ.Management.Client.Model.PublishInfo(queue, "nested",
+                Properties: new Dictionary<string, object?>
+                {
+                    ["headers"] = new Dictionary<string, object?>
+                    {
+                        ["table"] = new Dictionary<string, object?> { ["a"] = 1 },
+                        ["list"] = new object[] { 1, "two" },
+                    },
+                }));
+            await mgmt.PublishAsync("/", "amq.default", new EasyNetQ.Management.Client.Model.PublishInfo(
+                queue, Convert.ToBase64String([0xff, 0xfe, 0x00]),
+                EasyNetQ.Management.Client.Model.PayloadEncoding.Base64));
+
+            var received = new List<ReceivedMessage>();
+            await Eventually.Async(
+                async _ =>
+                {
+                    received.AddRange(await ((IMessageReceiver)connection).ReceiveAsync(Queue(queue), 10));
+                    return received;
+                },
+                batch => batch.Count >= 3,
+                "all three messages have been received",
+                TestContext.Current.CancellationToken);
+
+            received.Select(m => m.Body).Should().Equal("bare", "nested", "//4A");
+        }
+
         [Fact(DisplayName = "ReceiveDeadLetter returns empty when no DLX configured", Timeout = 120000)]
         public async Task ReceiveDeadLetter_returns_empty_when_no_DLX_configured()
         {

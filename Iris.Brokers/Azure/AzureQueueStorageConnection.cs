@@ -86,7 +86,7 @@ namespace Iris.Brokers.Azure
         {
             // Azure Queue Storage has no atomic ReceiveAndDelete, so synthesize it
             // by receiving with a 30s visibility window, then deleting each
-            // message before returning. The visibility window is the "honor
+            // message once it has been read. The visibility window is the "honor
             // visibility timeout" requirement: during the delete window, a
             // competing consumer cannot re-dequeue the same message.
             var queue = _queueClient.GetQueueClient(endpoint.Name);
@@ -95,18 +95,17 @@ namespace Iris.Brokers.Azure
                 visibilityTimeout: TimeSpan.FromSeconds(30),
                 cancellationToken: cancellationToken);
 
-            var received = response.Value;
-
-            await Task.WhenAll(received.Select(m =>
-                queue.DeleteMessageAsync(m.MessageId, m.PopReceipt, cancellationToken)));
-
-            return received.Select(m => Map(
-                messageId: m.MessageId,
-                body: m.Body?.ToString() ?? string.Empty,
-                insertedOn: m.InsertedOn,
-                expiresOn: m.ExpiresOn,
-                dequeueCount: (int?)m.DequeueCount,
-                popReceipt: m.PopReceipt)).ToList();
+            return await DestructiveRead.CompleteAsync(
+                response.Value,
+                m => Map(
+                    messageId: m.MessageId,
+                    body: m.Body?.ToString() ?? string.Empty,
+                    insertedOn: m.InsertedOn,
+                    expiresOn: m.ExpiresOn,
+                    dequeueCount: (int?)m.DequeueCount,
+                    popReceipt: m.PopReceipt),
+                m => queue.DeleteMessageAsync(m.MessageId, m.PopReceipt, CancellationToken.None),
+                cancellationToken);
         }
 
         private ReceivedMessage Map(

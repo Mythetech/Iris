@@ -282,10 +282,12 @@ public class PubSubConnection : IConnection, IHeaderCarrier, IMessageReceiver, I
 
         // Pub/Sub has no receive-and-delete, so acknowledging what was pulled is what makes
         // the read destructive, the semantics every Iris receiver has.
-        await _subscriber.AcknowledgeAsync(
-            subscription, response.ReceivedMessages.Select(m => m.AckId), Admin(cancellationToken));
-
-        return response.ReceivedMessages.Select(m => Map(m, subscription, source)).ToList();
+        return await DestructiveRead.CompleteAllAsync(
+            response.ReceivedMessages,
+            m => Map(m, subscription, source),
+            () => _subscriber.AcknowledgeAsync(
+                subscription, response.ReceivedMessages.Select(m => m.AckId), Admin(CancellationToken.None)),
+            cancellationToken);
     }
 
     private ReceivedMessage Map(PubSubReceivedMessage received, string subscription, ReadSource source)

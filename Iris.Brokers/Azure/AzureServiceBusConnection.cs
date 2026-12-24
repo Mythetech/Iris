@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Azure.Core.Amqp;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using Iris.Brokers.Models;
@@ -143,14 +147,21 @@ namespace Iris.Brokers.Azure
         private async Task<IReadOnlyList<ReceivedMessage>> ReceiveFromAsync(
             EndpointDetails endpoint, int count, SubQueue subQueue, ReadSource source, CancellationToken cancellationToken)
         {
+            // ReceiveAndDelete removes messages before the SDK has decoded them, so one it cannot
+            // decode would take the whole batch with it.
             await using var receiver = _client.CreateReceiver(endpoint.Name, new ServiceBusReceiverOptions
             {
-                ReceiveMode = ServiceBusReceiveMode.ReceiveAndDelete,
+                ReceiveMode = ServiceBusReceiveMode.PeekLock,
                 SubQueue = subQueue,
             });
 
             var received = await receiver.ReceiveMessagesAsync(count, maxWaitTime: TimeSpan.FromSeconds(2), cancellationToken);
-            return received.Select(m => Map(m, source)).ToList();
+
+            return await DestructiveRead.CompleteAsync(
+                received,
+                m => Map(m, source),
+                m => receiver.CompleteMessageAsync(m, CancellationToken.None),
+                cancellationToken);
         }
 
         public async Task<Iris.Contracts.Brokers.Models.EndpointPropertiesDto> InspectAsync(
@@ -210,31 +221,64 @@ namespace Iris.Brokers.Azure
             return new Iris.Contracts.Brokers.Models.EndpointPropertiesDto(entries);
         }
 
+        private static readonly JsonSerializerOptions BodyJson = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        };
+
+        /// <summary>
+        /// Senders that are not a Service Bus SDK, JMS clients above all, may send an AMQP value
+        /// or sequence rather than bytes, and <see cref="ServiceBusReceivedMessage.Body"/> throws on both.
+        /// </summary>
+        private static string ReadBody(ServiceBusReceivedMessage message, AmqpMessageBody body)
+        {
+            if (body.TryGetValue(out var value))
+                return value as string ?? ToJson(value);
+
+            if (body.TryGetSequence(out var sequence))
+                return ToJson(sequence);
+
+            return message.Body.ToString();
+        }
+
+        private static string ToJson(object? value)
+        {
+            try
+            {
+                return value is null ? string.Empty : JsonSerializer.Serialize(value, BodyJson);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or JsonException)
+            {
+                return value?.ToString() ?? string.Empty;
+            }
+        }
+
         private ReceivedMessage Map(ServiceBusReceivedMessage m, ReadSource source)
         {
             var headers = new Dictionary<string, string>();
             foreach (var kvp in m.ApplicationProperties)
                 headers[kvp.Key] = kvp.Value?.ToString() ?? string.Empty;
 
-            var bodyBytes = m.Body.ToArray();
+            var amqp = m.GetRawAmqpMessage();
 
             return new ReceivedMessage
             {
-                Body = m.Body.ToString(),
+                Body = ReadBody(m, amqp.Body),
                 MessageId = m.MessageId,
                 CorrelationId = m.CorrelationId,
                 ContentType = m.ContentType,
                 Headers = headers,
-                DeliveryCount = m.DeliveryCount,
+                // The SDK's own DeliveryCount throws when the sender left the header out.
+                DeliveryCount = (int?)amqp.Header.DeliveryCount,
                 EnqueuedTimeUtc = m.EnqueuedTime,
                 ExpiresAtUtc = m.ExpiresAt,
-                SizeInBytes = bodyBytes.LongLength,
+                SizeInBytes = amqp.Body.BodyType == AmqpMessageBodyType.Data ? m.Body.ToMemory().Length : null,
                 Provider = "AzureServiceBus",
                 Source = source,
                 Native = new NativeMessageMetadata
                 {
-                    // LockToken is populated by SB even under ReceiveAndDelete mode;
-                    // we retain it for diagnostic display only; it's not used for ack flow.
+                    // Diagnostic display only: the message is settled before the caller sees it.
                     LockToken = m.LockToken,
                 },
             };
