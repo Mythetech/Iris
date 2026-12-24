@@ -1,7 +1,9 @@
-﻿using Bunit;
+using Bunit;
 using FluentAssertions;
 using Iris.Components.Home;
 using Iris.Components.Brokers;
+using Iris.Contracts.Results;
+using Iris.Contracts.Brokers.Endpoints;
 using Iris.Contracts.Brokers.Models;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -80,6 +82,52 @@ public class HomePageTests : IrisTestContext
         component.FindComponent<ProviderCarousel>().Should().NotBeNull();
         component.FindComponent<ProviderEndpointBarChart>().Should().NotBeNull();
         component.FindComponent<ProviderEndpointCard>().Should().NotBeNull();
+    }
+
+    private sealed class HomeAfterAdding : Iris.Components.Home.Home
+    {
+        public Task AddedAsync(CreateConnection.CreateConnectionResponse connection) =>
+            HandleConnectionResultAsync(new Success<CreateConnection.CreateConnectionResponse>(connection));
+    }
+
+    [Fact(DisplayName = "Adding a connection again refreshes its endpoints instead of listing them twice")]
+    public async Task Adding_again_does_not_duplicate()
+    {
+        const string broker = "http://localhost:15672";
+        EndpointDetails Queue(string name) => new() { Provider = "RabbitMq", Address = broker, Name = name, Type = "Queue" };
+        _mockBrokerService.GetSupportedProvidersAsync().Returns([]);
+        _mockBrokerService.GetProvidersAsync().Returns([new Provider { Name = "RabbitMq", Address = broker }]);
+        _mockBrokerService.GetEndpointsAsync().Returns([Queue("orders")]);
+        var component = Render<HomeAfterAdding>();
+
+        await component.InvokeAsync(() => component.Instance.AddedAsync(
+            new CreateConnection.CreateConnectionResponse(true, broker, [Queue("orders"), Queue("payments")])));
+
+        component.FindComponent<ProviderEndpointCard>().Instance.Endpoints
+            .Select(e => e.Name).Should().Equal("orders", "payments");
+        component.FindComponent<ProviderCarousel>().Instance.Providers.Should().ContainSingle();
+    }
+
+    [Fact(DisplayName = "The endpoint list shows the active connection only, not another virtual host on its broker")]
+    public void Endpoints_of_another_vhost_are_not_listed()
+    {
+        const string broker = "http://localhost:15672";
+        _mockBrokerService.GetSupportedProvidersAsync().Returns([]);
+        _mockBrokerService.GetProvidersAsync().Returns(
+        [
+            new Provider { Name = "RabbitMq", Address = broker },
+            new Provider { Name = "RabbitMq", Address = $"{broker}/staging" },
+        ]);
+        _mockBrokerService.GetEndpointsAsync().Returns(
+        [
+            new EndpointDetails { Provider = "RabbitMq", Address = broker, Name = "orders", Type = "Queue" },
+            new EndpointDetails { Provider = "RabbitMq", Address = $"{broker}/staging", Name = "staging-orders", Type = "Queue" },
+        ]);
+
+        var component = Render<Iris.Components.Home.Home>();
+
+        component.FindComponent<ProviderEndpointCard>().Instance.Endpoints
+            .Select(e => e.Name).Should().Equal("orders");
     }
 
     [Fact(DisplayName = "Can render Home Page loading states")]

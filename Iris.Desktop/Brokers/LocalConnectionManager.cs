@@ -78,7 +78,7 @@ public class LocalConnectionManager : IBrokerService, IMessageService
         if (connection == null)
             return new Failure<CreateConnectionResponse>("Connection error");
 
-        await _connectionManager.AddConnectionAsync(connection);
+        await _connectionManager.AddOrReplaceConnectionAsync(connection);
         await _bus.PublishAsync(new ConnectionCreated(connection.Connector.Provider, connection.Address));
 
         _connectionRepository.Save(SavedConnection.FromConnectionData(data.Provider, connection.Address, data));

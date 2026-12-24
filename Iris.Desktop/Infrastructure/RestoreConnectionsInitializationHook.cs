@@ -1,4 +1,5 @@
 using Iris.Brokers;
+using Iris.Brokers.RabbitMQ;
 using Iris.Contracts.Brokers.Events;
 using Iris.Desktop.Brokers;
 using Microsoft.Extensions.Logging;
@@ -47,6 +48,9 @@ public class RestoreConnectionsInitializationHook : IAsyncInitializationHook
 
             try
             {
+                if (connector is RabbitMqConnector)
+                    UpdateSavedAddress(entry);
+
                 var connection = await connector.ConnectAsync(entry.ToConnectionData());
 
                 if (connection != null)
@@ -61,5 +65,15 @@ public class RestoreConnectionsInitializationHook : IAsyncInitializationHook
                 _logger.LogWarning(ex, "Failed to restore saved connection {Provider} ({Address}), skipping", entry.Provider, entry.Address);
             }
         }
+    }
+
+    // Entries saved under the bare broker address would otherwise be out of reach of a delete.
+    // Done before connecting, so that it does not depend on the broker being up.
+    private void UpdateSavedAddress(SavedConnection entry)
+    {
+        var address = RabbitMqConnector.AddressFor(entry.ToConnectionData());
+
+        if (address != entry.Address)
+            _connectionRepository.Move(entry, address);
     }
 }

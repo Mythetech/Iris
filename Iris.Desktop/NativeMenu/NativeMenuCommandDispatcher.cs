@@ -1,5 +1,6 @@
 using Iris.Components.Brokers;
 using Iris.Components.Help;
+using Iris.Components.Messaging;
 using Iris.Components.NativeMenu;
 using Iris.Components.NativeMenu.Commands;
 using Iris.Components.Settings;
@@ -68,17 +69,15 @@ public class NativeMenuCommandDispatcher : INativeMenuCommandDispatcher
             }
 
             // Dynamic: connection actions
+            if (ConnectionMenuId.AddressOf(itemId) is { } address)
+            {
+                await _messageBus.PublishAsync(new NavigateTo(MessagingRoute.For(address)));
+                return;
+            }
+
             if (itemId.StartsWith(MenuItemIds.ConnectionsPrefix))
             {
                 var suffix = itemId[MenuItemIds.ConnectionsPrefix.Length..];
-
-                if (suffix.EndsWith(MenuItemIds.ConnectionsSendMessageSuffix))
-                {
-                    var address = suffix[..^MenuItemIds.ConnectionsSendMessageSuffix.Length];
-                    var providerAddress = UnsanitizeAddress(address);
-                    await _messageBus.PublishAsync(new NavigateTo($"/Messaging?Provider={Uri.EscapeDataString(providerAddress)}"));
-                    return;
-                }
 
                 if (suffix.EndsWith(MenuItemIds.ConnectionsInfoSuffix))
                 {
@@ -101,27 +100,5 @@ public class NativeMenuCommandDispatcher : INativeMenuCommandDispatcher
         {
             _logger.LogError(ex, "Failed to handle menu item click: {ItemId}", itemId);
         }
-    }
-
-    private static string UnsanitizeAddress(string sanitized)
-    {
-        // Best-effort reverse of SanitizeId; works for common broker URLs
-        // e.g. "amqp.localhost.5672" → "amqp://localhost:5672"
-        var parts = sanitized.Split('.');
-        if (parts.Length >= 3)
-        {
-            var protocol = parts[0];
-            var rest = string.Join(".", parts[1..]);
-            // Try to reconstruct as protocol://host:port
-            var lastDot = rest.LastIndexOf('.');
-            if (lastDot > 0 && int.TryParse(rest[(lastDot + 1)..], out _))
-            {
-                return $"{protocol}://{rest[..lastDot]}:{rest[(lastDot + 1)..]}";
-            }
-
-            return $"{protocol}://{rest}";
-        }
-
-        return sanitized;
     }
 }

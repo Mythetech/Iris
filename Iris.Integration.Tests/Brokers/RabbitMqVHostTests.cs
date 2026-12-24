@@ -78,6 +78,9 @@ namespace Iris.Integration.Tests.Brokers
             // Listing every vhost showed queues that no send, read or inspect on this
             // connection could touch.
             names.Should().NotContain(defaultQueue);
+
+            connection.Address.Should().Be($"{ManagementUrl}/{VHostName}");
+            endpoints.Should().OnlyContain(e => e.Address == connection.Address);
         }
 
         [Fact(DisplayName = "A named user with no vhost given still lands on the default vhost", Timeout = 120000)]

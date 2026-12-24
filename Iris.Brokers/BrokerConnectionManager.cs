@@ -24,6 +24,18 @@ namespace Iris.Brokers
             return Task.CompletedTask;
         }
 
+        public Task AddOrReplaceConnectionAsync(IConnection connection)
+        {
+            var index = _connections.FindIndex(x => x.Address.Equals(connection.Address, StringComparison.OrdinalIgnoreCase));
+
+            if (index >= 0)
+                _connections[index] = connection;
+            else
+                _connections.Add(connection);
+
+            return Task.CompletedTask;
+        }
+
         public Task<IConnection?> GetConnectionAsync(string address)
         {
             return Task.FromResult(_connections.FirstOrDefault(x => x.Address.Equals(address)));

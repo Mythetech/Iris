@@ -34,13 +34,14 @@ namespace Iris.Brokers.RabbitMQ
             // the administrator tag, so a plain management user could not peek, read, inspect or
             // discover anything. The client only ever uses the name to build its request path.
             _vhostRef = new Vhost(_vhost, Tracing: false);
-            _address = client.Endpoint.GetLeftPart(UriPartial.Authority);
+            _address = RabbitMqConnector.AddressFor(client.Endpoint, _vhost);
             _client = client;
             _endpoints = new();
 
-            if (_address.Contains("localhost"))
+            // The host alone, because the address also carries the name of the virtual host.
+            if (client.Endpoint.Host.Contains("localhost"))
                 Name = "Docker";
-            else if (_address.Contains("cloudamqp", StringComparison.OrdinalIgnoreCase))
+            else if (client.Endpoint.Host.Contains("cloudamqp", StringComparison.OrdinalIgnoreCase))
                 Name = "CloudAmpq";
         }
 
@@ -67,7 +68,7 @@ namespace Iris.Brokers.RabbitMQ
 
             var endpoints = queues.Select(x => new EndpointDetails
             {
-                Address = _client.Endpoint.GetLeftPart(UriPartial.Authority),
+                Address = _address,
                 Name = x.Name,
                 Type = "Queue",
                 Provider = Connector.Provider,
@@ -78,7 +79,7 @@ namespace Iris.Brokers.RabbitMQ
 
             endpoints.AddRange(exchanges.Select(x => new EndpointDetails
             {
-                Address = _client.Endpoint.GetLeftPart(UriPartial.Authority),
+                Address = _address,
                 Name = x.Name.Length > 0 ? x.Name : "/",
                 Type = "Exchange",
                 Provider = Connector.Provider,

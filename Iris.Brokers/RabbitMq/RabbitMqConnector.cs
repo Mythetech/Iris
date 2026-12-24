@@ -17,6 +17,25 @@ namespace Iris.Brokers.RabbitMQ
 
         public string Provider { get => ConnectorProviders.RabbitMq; }
 
+        /// <summary>
+        /// The address a connection is known by. Each virtual host is a connection of its own;
+        /// the default one keeps the bare broker address.
+        /// </summary>
+        public static string AddressFor(Uri endpoint, string vhost)
+        {
+            var broker = endpoint.GetLeftPart(UriPartial.Authority);
+            return vhost == DefaultVHost ? broker : $"{broker}/{Uri.EscapeDataString(vhost)}";
+        }
+
+        /// <summary>The address <paramref name="data"/> connects to, worked out without connecting.</summary>
+        public static string AddressFor(ConnectionData data) => AddressFor(EndpointOf(data), VHostOf(data));
+
+        private static string VHostOf(ConnectionData? data)
+            => string.IsNullOrWhiteSpace(data?.VHost) ? DefaultVHost : data.VHost.Trim();
+
+        private static Uri EndpointOf(ConnectionData data)
+            => new(string.IsNullOrWhiteSpace(data.ConnectionString) ? data.Uri ?? "" : data.ConnectionString);
+
         private ManagementClient CreateClient(ConnectionData data)
         {
             if (string.IsNullOrWhiteSpace(data.ConnectionString) && string.IsNullOrWhiteSpace(data.Uri))
@@ -24,14 +43,7 @@ namespace Iris.Brokers.RabbitMQ
                 throw new InvalidConnectionException("Connection string or uri required");
             }
             
-            if (!string.IsNullOrWhiteSpace(data.ConnectionString))
-            {
-                return new ManagementClient(new Uri(data.ConnectionString), data?.Username ?? "", data?.Password ?? "");
-            }
-            else
-            {
-                return new ManagementClient(new Uri(data.Uri ?? ""), username: data.Username ?? "", password: data.Password ?? "");
-            }
+            return new ManagementClient(EndpointOf(data), data.Username ?? "", data.Password ?? "");
         }
 
 
@@ -52,7 +64,7 @@ namespace Iris.Brokers.RabbitMQ
             // it is guest, in which case /", which meant a self-hosted broker with user admin on
             // the default vhost issued GetVhostAsync("admin") and PublishAsync("admin", ...),
             // both 404. Tests only ever used guest, so the guess always happened to be right.
-            var vhost = string.IsNullOrWhiteSpace(data?.VHost) ? DefaultVHost : data.VHost.Trim();
+            var vhost = VHostOf(data);
 
             var connection = new RabbitMqConnection(new ConnectionMetadata()
             {
