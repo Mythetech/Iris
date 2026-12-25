@@ -1,4 +1,3 @@
-@using System.Text.Json
 @using Iris.Components.History
 @using Iris.Components.Shared.Snackbar
 @using Iris.Components.Templates
@@ -97,22 +96,12 @@
 
     private async Task ResendMessage(HistoryRecord history)
     {
-        
-        var message = new Message()
-        {
-            Address = history.EventParameters["Address"]?.ToString(),
-            MessageType = history.EventParameters["Endpoint"]?.ToString(),
-            EndpointType = history.EventParameters.TryGetValue("EndpointType", out var endpointType) ? endpointType?.ToString() : null,
-            Data = history.EventParameters["Message"]?.ToString(),
-            Headers = JsonSerializer.Deserialize<Dictionary<string, string>>(history.EventParameters["Headers"].ToString()) ?? new(),
-            Properties = JsonSerializer.Deserialize<Dictionary<string, string>>(history.EventParameters["Properties"].ToString()) ?? new(),
-            GenerateIrisHeaders = MessageState.SendIrisHeader
-        };
-
-        var result = await MessageService.SendMessageAsync(message);
+        var result = await MessageService.SendMessageAsync(history.ToMessage(MessageState.SendIrisHeader));
 
         if (result.Error)
             Snackbar.AddIrisNotification(result.Message, Severity.Error);
+        else
+            Snackbar.AddIrisNotification("Message sent", Severity.Success);
     }
 
     public override string Name { get; set; } = "Recent";

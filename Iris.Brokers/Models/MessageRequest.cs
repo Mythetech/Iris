@@ -26,6 +26,21 @@ public class MessageRequest : IMessageRequest
     public HeaderDataType HeaderTypeOf(string key)
         => _headerTypes.TryGetValue(key, out var type) ? type : HeaderDataType.String;
 
+    /// <summary>The declared types of the headers this message carries, leaving out plain text.</summary>
+    public Dictionary<string, string> TypedHeaders() => _headerTypes
+        .Where(x => x.Value != HeaderDataType.String && Headers.ContainsKey(x.Key))
+        .ToDictionary(x => x.Key, x => x.Value.ToString());
+
+    /// <summary>Reads back what <see cref="TypedHeaders"/> returned, ignoring types it doesn't know.</summary>
+    public void RestoreHeaderTypes(IReadOnlyDictionary<string, string> types)
+    {
+        foreach (var (key, name) in types)
+        {
+            if (Enum.TryParse<HeaderDataType>(name, out var type))
+                DeclareHeaderType(key, type);
+        }
+    }
+
     internal void DeclareHeaderType(string key, HeaderDataType type) => _headerTypes[key] = type;
 
     public void WrapMessage(IFramework framework)

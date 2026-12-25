@@ -275,6 +275,11 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             properties,
             assemblyName);
 
+        if (message.TransportProperties is not null)
+            request.TransportProperties = TransportProperties.FromDictionary(message.TransportProperties);
+        if (message.HeaderTypes is not null)
+            request.RestoreHeaderTypes(message.HeaderTypes);
+
         if (!string.IsNullOrWhiteSpace(request.Framework))
         {
             var framework = _frameworks.GetFramework(request.Framework);
@@ -330,6 +335,8 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             EndpointType = endpointType,
             Headers = request.Headers,
             Properties = request.Properties,
+            TransportProperties = request.TransportProperties.ToDictionary(),
+            HeaderTypes = request.TypedHeaders(),
         };
 
         await _bus.PublishAsync(evt);

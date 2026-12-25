@@ -16,6 +16,12 @@
         public Dictionary<string, string>? Headers { get; set; }
         
         public Dictionary<string, string>? Properties { get; set; } 
+
+        /// <summary>The native message properties that were set, by name.</summary>
+        public Dictionary<string, string>? TransportProperties { get; set; }
+
+        /// <summary>The type of each header that isn't plain text, by header name.</summary>
+        public Dictionary<string, string>? HeaderTypes { get; set; }
     }
 }
 

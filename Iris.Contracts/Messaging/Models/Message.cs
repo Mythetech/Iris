@@ -19,6 +19,15 @@ public class Message
     public Dictionary<string, string> Headers { get; set; } = new();
     
     public Dictionary<string, string>? Properties { get; set; } = default!;
+
+    /// <summary>
+    /// Native message properties to send as they are, by name. Only a replay sets these; for a new
+    /// message the framework adapter writes them.
+    /// </summary>
+    public Dictionary<string, string>? TransportProperties { get; set; }
+
+    /// <summary>The type of each header that isn't plain text, by header name.</summary>
+    public Dictionary<string, string>? HeaderTypes { get; set; }
     
     public DateTimeOffset Timestamp { get; private set; } = DateTimeOffset.UtcNow;
 

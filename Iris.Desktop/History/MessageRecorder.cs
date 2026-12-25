@@ -55,6 +55,12 @@ public class MessageRecorder : IConsumer<MessageSent>
         if (message?.EndpointType is { } endpointType)
             details["EndpointType"] = endpointType;
 
+        if (message?.TransportProperties is { Count: > 0 } transportProperties)
+            details["TransportProperties"] = JsonSerializer.Serialize(transportProperties);
+
+        if (message?.HeaderTypes is { Count: > 0 } headerTypes)
+            details["HeaderTypes"] = JsonSerializer.Serialize(headerTypes);
+
         return details;
     }
 }
