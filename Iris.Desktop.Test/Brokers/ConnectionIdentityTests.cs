@@ -76,6 +76,39 @@ public class ConnectionIdentityTests
         saved.Password.Should().Be("guest");
     }
 
+    [Fact(DisplayName = "A saved connection whose broker is down at launch is listed apart and can be deleted")]
+    public async Task Unreachable_connections_can_be_deleted()
+    {
+        var connections = new BrokerConnectionManager([new RabbitMqConnector()]);
+        using var harness = new ConnectionManagerHarness(connections: connections);
+        harness.Repository.Save(SavedConnection.FromConnectionData("RabbitMq", "http://127.0.0.1:1", Unreachable(vhost: null)));
+        await Restore(harness, connections).InitializeAsync(TestContext.Current.CancellationToken);
+
+        (await harness.Manager.GetProvidersAsync()).Should().BeEmpty();
+        var unavailable = (await harness.Manager.GetUnavailableConnectionsAsync()).Should().ContainSingle().Subject;
+        unavailable.Name.Should().Be("RabbitMq");
+
+        var result = await harness.Manager.DeleteConnectionAsync(unavailable.Address);
+
+        result.Error.Should().BeFalse();
+        harness.Repository.GetAll().Should().BeEmpty();
+        (await harness.Manager.GetUnavailableConnectionsAsync()).Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "A live connection is not listed as unavailable")]
+    public async Task Live_connections_are_available()
+    {
+        var connector = new FakeConnector("RabbitMQ")
+        {
+            Connection = new RecordingConnection("RabbitMQ") { Address = "http://localhost:15672" },
+        };
+        using var harness = new ConnectionManagerHarness(connections: new BrokerConnectionManager([connector]));
+
+        await harness.Manager.CreateConnectionAsync(Rabbit("guest"));
+
+        (await harness.Manager.GetUnavailableConnectionsAsync()).Should().BeEmpty();
+    }
+
     [Fact(DisplayName = "Deleting one virtual host leaves the other's saved connection alone")]
     public async Task Vhosts_are_saved_and_deleted_separately()
     {

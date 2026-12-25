@@ -99,7 +99,8 @@ public class LocalConnectionManager : IBrokerService, IMessageService
 
     public async Task<Result<DeleteConnectionResponse>> DeleteConnectionAsync(string address)
     {
-        bool success = await _connectionManager.RemoveConnectionAsync(address);
+        bool success = await _connectionManager.RemoveConnectionAsync(address)
+                       || (await GetUnavailableConnectionsAsync()).Any(saved => saved.Address == address);
 
         if (success)
         {
@@ -137,6 +138,18 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             Endpoints = p.EndpointCount,
             Transport = p.Name
         }).ToList();
+    }
+
+    public async Task<List<Provider>> GetUnavailableConnectionsAsync()
+    {
+        var live = (await _connectionManager.GetConnectionsAsync())
+            .Select(c => c.Address)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return _connectionRepository.GetAll()
+            .Where(saved => !live.Contains(saved.Address))
+            .Select(saved => new Provider { Name = saved.Provider, Address = saved.Address })
+            .ToList();
     }
 
     public async Task<Provider?> GetConnectionByIdAsync(Guid id)

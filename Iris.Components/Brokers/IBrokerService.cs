@@ -15,6 +15,9 @@ namespace Iris.Components.Brokers
         
         Task<List<Provider>> GetProvidersAsync();
 
+        /// <summary>Saved connections that are not live, such as one whose broker was down at launch.</summary>
+        Task<List<Provider>> GetUnavailableConnectionsAsync();
+
         Task<List<SupportedProvider>> GetSupportedProvidersAsync();
 
         Task RefreshDataAsync();

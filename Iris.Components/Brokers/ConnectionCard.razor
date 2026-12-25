@@ -19,18 +19,26 @@
         <MudText Typo="Typo.body2">@Provider.Address</MudText>
     </MudStack>
     <MudStack Row="true" Spacing="1" Class="pr-4" AlignItems="AlignItems.Center">
-        <MudTooltip Text="Endpoints" Class="d-flex">
-            <MudStack Row="true" Class="pl-4" AlignItems="AlignItems.Center">
-                <MudIcon Size="Size.Small" Icon="@IrisIcons.Endpoints"/>
-                <MudText Typo="Typo.h6" Class="text-muted">@Provider.Endpoints</MudText>
-            </MudStack>
-        </MudTooltip>
-        <MudSpacer />
-        <MudButton Href="@($"/connections/{Provider.Id}")"
-                   Variant="Variant.Text"
-                   StartIcon="@IrisIcons.OpenInNew">
-            View details
-        </MudButton>
+        @if (Unavailable)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Warning">Not connected. Iris tries again the next time it starts.</MudText>
+            <MudSpacer />
+        }
+        else
+        {
+            <MudTooltip Text="Endpoints" Class="d-flex">
+                <MudStack Row="true" Class="pl-4" AlignItems="AlignItems.Center">
+                    <MudIcon Size="Size.Small" Icon="@IrisIcons.Endpoints"/>
+                    <MudText Typo="Typo.h6" Class="text-muted">@Provider.Endpoints</MudText>
+                </MudStack>
+            </MudTooltip>
+            <MudSpacer />
+            <MudButton Href="@($"/connections/{Provider.Id}")"
+                       Variant="Variant.Text"
+                       StartIcon="@IrisIcons.OpenInNew">
+                View details
+            </MudButton>
+        }
         <DeleteButton Title="Delete Connection" T="Provider" Item="Provider" ItemDeleted="async (_) => await RaiseOnDelete()" />
     </MudStack>
 </MudStack>
@@ -39,6 +47,10 @@
     [Parameter]
     public required Provider Provider { get; set; }
     
+    /// <summary>The connection is saved but not live, so there is nothing to open.</summary>
+    [Parameter]
+    public bool Unavailable { get; set; }
+
     [Parameter]
     public EventCallback<Provider> OnDelete { get; set; }
 

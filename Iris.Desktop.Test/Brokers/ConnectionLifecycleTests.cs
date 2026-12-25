@@ -176,11 +176,10 @@ public class ConnectionLifecycleTests
     public async Task A_refused_delete_keeps_the_saved_copy()
     {
         using var harness = new ConnectionManagerHarness();
-        WithProvider(harness, new FakeConnector("RabbitMQ")
-        {
-            Connection = new RecordingConnection("RabbitMQ") { Address = "amqp://localhost" },
-        });
+        var connection = new RecordingConnection("RabbitMQ") { Address = "amqp://localhost" };
+        WithProvider(harness, new FakeConnector("RabbitMQ") { Connection = connection });
         await harness.Manager.CreateConnectionAsync(Rabbit());
+        harness.Connections.GetConnectionsAsync().Returns([connection]);
         harness.Connections.RemoveConnectionAsync(Arg.Any<string>()).Returns(false);
 
         var result = await harness.Manager.DeleteConnectionAsync("amqp://localhost");
