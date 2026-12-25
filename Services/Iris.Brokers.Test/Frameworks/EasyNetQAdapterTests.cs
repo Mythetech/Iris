@@ -196,4 +196,14 @@ public class EasyNetQAdapterTests
 
         request.TransportProperties.Type.Should().Be(expected);
     }
+
+    [Fact(DisplayName = "A generic name keeps its own assembly when none is given")]
+    public void Generic_name_without_an_assembly_input()
+    {
+        var request = NewRequest(fullyQualifiedName: "MyApp.Batch`1[[MyApp.Order, Other]], MyApp");
+
+        new EasyNetQAdapter().CreateWrappedMessage(request);
+
+        request.TransportProperties.Type.Should().Be("MyApp.Batch`1[[MyApp.Order, Other]], MyApp");
+    }
 }

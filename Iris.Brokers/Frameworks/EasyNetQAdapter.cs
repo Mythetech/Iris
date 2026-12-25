@@ -70,11 +70,13 @@ public class EasyNetQAdapter : IFramework
         if (name.EndsWith($":{assemblyName}", StringComparison.Ordinal))
             return name[..^(assemblyName.Length + 1)];
 
-        // A comma inside the brackets of a generic type belongs to its arguments.
-        var comma = name.IndexOf(',', name.LastIndexOf(']') + 1);
+        var comma = AssemblySeparator(name);
 
         return comma > 0 ? name[..comma].TrimEnd() : name;
     }
+
+    // A comma inside the brackets of a generic type belongs to its arguments.
+    private static int AssemblySeparator(string name) => name.IndexOf(',', name.LastIndexOf(']') + 1);
 
     // EasyNetQ 8's default ITypeNameSerializer, DefaultTypeNameSerializer, formats a type as
     // "{FullName}, {AssemblyName}" (comma-space). LegacyTypeNameSerializer, EasyNetQ 7's
@@ -95,7 +97,7 @@ public class EasyNetQAdapter : IFramework
         }
 
         // Back-compat: caller stuffed an assembly-qualified name into the FQN field.
-        var commaIdx = fqn.IndexOf(',');
+        var commaIdx = AssemblySeparator(fqn);
         if (commaIdx > 0)
         {
             var fullName = fqn[..commaIdx].Trim();
