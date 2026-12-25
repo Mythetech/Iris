@@ -179,4 +179,21 @@ public class EasyNetQAdapterTests
         framework.Should().BeOfType<EasyNetQAdapter>();
         framework!.Name.Should().Be("EasyNetQ");
     }
+
+    [Theory(DisplayName = "A name that already carries the assembly does not get it twice")]
+    [InlineData("MyApp.OrderPlaced, MyApp", "Default", "MyApp.OrderPlaced, MyApp")]
+    [InlineData("MyApp.OrderPlaced, MyApp, Version=1.0.0.0", "Default", "MyApp.OrderPlaced, MyApp")]
+    [InlineData("MyApp.OrderPlaced, MyApp", "Legacy", "MyApp.OrderPlaced:MyApp")]
+    [InlineData("MyApp.OrderPlaced:MyApp", "Legacy", "MyApp.OrderPlaced:MyApp")]
+    [InlineData("MyApp.Batch`1[[MyApp.Order, MyApp]], MyApp", "Default", "MyApp.Batch`1[[MyApp.Order, MyApp]], MyApp")]
+    [InlineData("MyApp.Batch`1[[MyApp.Order, MyApp]]", "Default", "MyApp.Batch`1[[MyApp.Order, MyApp]], MyApp")]
+    public void Assembly_is_written_once(string name, string format, string expected)
+    {
+        var request = NewRequest(fullyQualifiedName: name, assemblyName: "MyApp");
+        request.Properties[EasyNetQAdapter.TypeNameFormatKey] = format;
+
+        new EasyNetQAdapter().CreateWrappedMessage(request);
+
+        request.TransportProperties.Type.Should().Be(expected);
+    }
 }
