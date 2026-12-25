@@ -44,7 +44,8 @@ namespace Iris.Components.Messaging
 
         /// <summary>
         /// Names the queue dead-letter reads of <paramref name="endpointName"/> go to, or null when
-        /// there is none to name. A failure means a dead-letter read would be refused too.
+        /// the broker keeps dead letters in the queue itself. A failure means a dead-letter read
+        /// would fail too: no dead-letter queue is set up, or it can't be told apart.
         /// </summary>
         public Task<Result<string?>> GetDeadLetterQueueNameAsync(
             string address,

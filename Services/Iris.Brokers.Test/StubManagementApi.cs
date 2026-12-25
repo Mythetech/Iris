@@ -69,6 +69,9 @@ public sealed class StubManagementApi : HttpMessageHandler
     {
         var path = request.RequestUri!.AbsolutePath;
 
+        if (request.Method == HttpMethod.Post && path.EndsWith("/publish", StringComparison.Ordinal))
+            return Respond(new { routed = Routed });
+
         if (request.Method == HttpMethod.Post && path.EndsWith("/get", StringComparison.Ordinal))
         {
             var queue = path.Split('/')[^2];

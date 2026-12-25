@@ -174,4 +174,52 @@ public class RabbitMqDeadLetterTests
 
         _broker.MessagesIn("orders.dlq").Should().ContainSingle();
     }
+
+    [Fact(DisplayName = "The default exchange dead-letters straight to the queue the routing key names")]
+    public async Task Default_exchange_uses_the_key_as_queue_name()
+    {
+        WithTwoDeadLetterQueues().Queue("payments", deadLetterExchange: "", deadLetterRoutingKey: "payments.dlq");
+
+        (await ReceiveAsync()).Should().ContainSingle().Which.Body.Should().Be("a payment");
+        _broker.MessagesIn("orders.dlq").Should().ContainSingle();
+    }
+
+    [Fact(DisplayName = "The default exchange without a dead-letter routing key is refused")]
+    public async Task Default_exchange_without_a_key_is_refused()
+    {
+        _broker.Queue("payments", deadLetterExchange: "");
+
+        await ((Func<Task>)ReceiveAsync).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory(DisplayName = "A dead-letter exchange set by a policy is followed")]
+    [InlineData("dlx")]
+    [InlineData("")]
+    public async Task Policy_exchange_is_followed(string exchange)
+    {
+        WithTwoDeadLetterQueues()
+            .Queue("payments", policyExchange: exchange, policyRoutingKey: "payments.dlq")
+            .Exchange("dlx", "direct", ("orders.dlq", "orders.dlq"), ("payments.dlq", "payments.dlq"));
+
+        (await ReceiveAsync()).Should().ContainSingle().Which.Body.Should().Be("a payment");
+        _broker.MessagesIn("orders.dlq").Should().ContainSingle();
+    }
+
+    [Fact(DisplayName = "The queue's own dead-letter exchange wins over the policy's")]
+    public async Task Argument_wins_over_policy()
+    {
+        WithTwoDeadLetterQueues()
+            .Queue("payments", deadLetterExchange: "", deadLetterRoutingKey: "payments.dlq", policyExchange: "dlx", policyRoutingKey: "o")
+            .Exchange("dlx", "direct", ("o", "orders.dlq"));
+
+        (await ReceiveAsync()).Should().ContainSingle().Which.Body.Should().Be("a payment");
+    }
+
+    [Fact(DisplayName = "A queue with no dead-lettering has no dead-letter queue")]
+    public async Task No_setup_finds_nothing()
+    {
+        _broker.Queue("payments");
+
+        (await Connection().FindDeadLetterQueueAsync(Payments, TestContext.Current.CancellationToken)).Should().BeNull();
+    }
 }

@@ -211,15 +211,19 @@ namespace Iris.Brokers.RabbitMQ
             var queue = await _client.GetQueueAsync(
                 _vhostRef, sourceQueueName, cancellationToken: cancellationToken);
 
-            if (!queue.Arguments.TryGetValue("x-dead-letter-exchange", out var dlxValue)
-                || dlxValue is null)
-            {
+            var dlxName = DeadLetterSetting(queue, "dead-letter-exchange");
+            if (dlxName is null)
                 return null;
-            }
 
-            var dlxName = dlxValue.ToString();
-            if (string.IsNullOrWhiteSpace(dlxName))
-                return null;
+            // An empty name is the default exchange, which delivers to the queue the key names.
+            if (dlxName.Length == 0)
+            {
+                return DeadLetterSetting(queue, "dead-letter-routing-key") is { Length: > 0 } queueName
+                    ? queueName
+                    : throw new InvalidOperationException(
+                        $"Iris cannot tell which queue holds the dead letters of '{sourceQueueName}'. "
+                        + "They go to the default exchange, and no dead-letter routing key names a queue.");
+            }
 
             var bindings = (await _client.GetBindingsWithSourceAsync(_vhostRef, dlxName, cancellationToken))
                 .Where(b => string.Equals(b.DestinationType, "queue", StringComparison.OrdinalIgnoreCase))
@@ -256,11 +260,8 @@ namespace Iris.Brokers.RabbitMQ
         private async Task<IReadOnlyCollection<string>?> DeadLetterRoutingKeysAsync(
             Queue queue, CancellationToken cancellationToken)
         {
-            if (queue.Arguments.TryGetValue("x-dead-letter-routing-key", out var key) && key is not null)
-                return [key.ToString() ?? string.Empty];
-
-            if (PolicyRoutingKey(queue) is { } policyKey)
-                return [policyKey];
+            if (DeadLetterSetting(queue, "dead-letter-routing-key") is { } key)
+                return [key];
 
             var bindings = await _client.GetBindingsForQueueAsync(_vhostRef, queue.Name, cancellationToken);
             var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -283,11 +284,17 @@ namespace Iris.Brokers.RabbitMQ
             return keys;
         }
 
-        private static string? PolicyRoutingKey(Queue queue) =>
+        // A queue's own argument wins over a policy. Null when neither sets it.
+        private static string? DeadLetterSetting(Queue queue, string name) =>
+            queue.Arguments.TryGetValue($"x-{name}", out var argument) && argument is not null
+                ? argument.ToString()
+                : PolicySetting(queue, name);
+
+        private static string? PolicySetting(Queue queue, string name) =>
             queue.JsonExtensionData?.TryGetValue("effective_policy_definition", out var policy) == true
             && policy.ValueKind == JsonValueKind.Object
-            && policy.TryGetProperty("dead-letter-routing-key", out var key)
-                ? key.GetString()
+            && policy.TryGetProperty(name, out var value)
+                ? value.GetString()
                 : null;
 
         // Fanout and headers exchanges ignore the binding key, and a topic pattern stands for many.
