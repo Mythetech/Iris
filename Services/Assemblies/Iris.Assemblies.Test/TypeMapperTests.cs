@@ -165,4 +165,17 @@ public class TypeMapperTests
         TypeMapper.GetReadableTypeName(typeof(int?)).Should().Be("Int32?");
         TypeMapper.GetReadableTypeName(typeof(string)).Should().Be("String");
     }
+
+    [Fact(DisplayName = "Maps items of a nullable value type as that value, not as a type with members")]
+    public void Maps_Nullable_Collection_Items()
+    {
+        var item = typeof(NullableItems).ToContract().Properties!.Single().Children!.Single();
+
+        item.Kind.Should().Be(TypeKind.Primitive);
+        item.TypeName.Should().Be("Int32");
+        item.IsNullable.Should().BeTrue();
+        item.Children.Should().BeNull();
+    }
+
+    public record NullableItems(List<int?> Values);
 }

@@ -61,10 +61,29 @@ public partial class TemplateFieldModel
         : Value is string text ? text
         : BuildJsonValue(this)?.ToJsonString() ?? "null";
 
-    private static readonly HashSet<string> NumericTypes = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> NumericTypes =
+    [
+        "number", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal"
+    ];
+
+    /// <summary>The type mapper reports .NET names (<c>Int32</c>); the editor works in C# ones (<c>int</c>).</summary>
+    private static string NormalizeTypeName(string typeName) => typeName switch
     {
-        "number", "int", "long", "decimal", "double", "float",
-        "Int32", "Int64", "Decimal", "Double", "Single"
+        "String" => "string",
+        "Char" => "char",
+        "Boolean" => "bool",
+        "Byte" => "byte",
+        "SByte" => "sbyte",
+        "Int16" => "short",
+        "UInt16" => "ushort",
+        "Int32" => "int",
+        "UInt32" => "uint",
+        "Int64" => "long",
+        "UInt64" => "ulong",
+        "Single" => "float",
+        "Double" => "double",
+        "Decimal" => "decimal",
+        _ => typeName
     };
 
     // ── Array items ───────────────────────────────────────────────────────────
@@ -127,7 +146,7 @@ public partial class TemplateFieldModel
         var model = new TemplateFieldModel
         {
             Name = prop.Name,
-            TypeName = prop.TypeName,
+            TypeName = NormalizeTypeName(prop.TypeName),
             Kind = prop.Kind,
             EnumValues = prop.EnumValues is { Count: > 0 } ? [.. prop.EnumValues] : null,
             GenericArguments = prop.GenericArguments is { Count: > 0 } ? [.. prop.GenericArguments] : null,
@@ -139,13 +158,20 @@ public partial class TemplateFieldModel
                 model.Value = prop.EnumValues?.FirstOrDefault();
                 break;
 
-            case TypeKind.Complex when prop.Children is { Count: > 0 }:
-                model.Children = prop.Children.Select(FromPropertyData).ToList();
+            case TypeKind.Complex:
+                model.Children = prop.Children?.Select(FromPropertyData).ToList();
                 break;
 
-            case TypeKind.Collection when prop.Children is { Count: > 0 }:
-                // Propagate child schema but leave Items/PrimitiveItems empty (no data yet)
-                model.Children = prop.Children.Select(FromPropertyData).ToList();
+            case TypeKind.Collection when prop.Children is [var element]:
+                // The mapper describes the items with one placeholder child, which is not a real property.
+                model.ItemShape = FromPropertyData(element);
+                model.ItemShape.Name = "";
+                if (element.Kind == TypeKind.Complex)
+                    model.ItemShape.Children ??= [];
+                break;
+
+            case TypeKind.Dictionary:
+                model.Children = [];
                 break;
         }
 
@@ -181,7 +207,7 @@ public partial class TemplateFieldModel
 
         return field.Kind switch
         {
-            TypeKind.Complex when field.Children is not null
+            TypeKind.Complex or TypeKind.Dictionary when field.Children is not null
                 => BuildJsonObject(field.Children),
 
             TypeKind.Collection
