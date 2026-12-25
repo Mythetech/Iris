@@ -6,6 +6,7 @@ using Iris.Contracts.Assemblies;
 using Iris.Contracts.Templates.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MudBlazor;
 using NSubstitute;
 
 namespace Iris.Components.Test.Templates;
@@ -63,5 +64,47 @@ public class TemplateEditorTests : IrisTestContext
         cut.Render(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
 
         cut.Find("input").GetAttribute("value").Should().Be("Renamed");
+    }
+
+    [Theory(DisplayName = "A template the field list can't show keeps its JSON when it is renamed")]
+    [InlineData("[1,2]")]
+    [InlineData("{ not json")]
+    public async Task Unrepresentable_template_keeps_its_json(string json)
+    {
+        _first.Json = json;
+        var cut = Render<TemplateEditor>(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
+
+        cut.Find("pre").TextContent.Should().Be(json);
+        cut.FindComponents<MudAlert>().Should().ContainSingle();
+
+        await cut.Find("input").ChangeAsync(new() { Value = "Renamed" });
+        await SaveAsync(cut);
+
+        await _service.Received(1).UpdateTemplateAsync(Arg.Is<Template>(t => t.Name == "Renamed" && t.Json == json));
+    }
+
+    [Theory(DisplayName = "Editing a loaded value keeps its type")]
+    [InlineData("""{"n":12}""", "9007199254740993", "9007199254740993")]
+    [InlineData("""{"n":1e300}""", "5", "5")]
+    [InlineData("""{"n":"12"}""", "13", "\"13\"")]
+    public async Task Edited_value_keeps_its_type(string json, string typed, string expected)
+    {
+        _first.Json = json;
+        var cut = Render<TemplateEditor>(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
+
+        await cut.FindComponent<TemplateField>().Find(".mud-input-slot").ChangeAsync(new() { Value = typed });
+
+        cut.Find("pre").TextContent.Should().Contain($"\"n\": {expected}\n".TrimEnd());
+    }
+
+    [Fact(DisplayName = "A loaded boolean is edited as a checkbox")]
+    public async Task Loaded_boolean_is_a_checkbox()
+    {
+        _first.Json = """{"on":true}""";
+        var cut = Render<TemplateEditor>(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
+
+        await cut.Find("input[type=checkbox]").ChangeAsync(new() { Value = false });
+
+        cut.Find("pre").TextContent.Should().Contain("\"on\": false");
     }
 }

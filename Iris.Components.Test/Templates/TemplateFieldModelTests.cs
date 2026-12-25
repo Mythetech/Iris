@@ -27,7 +27,6 @@ public class TemplateFieldModelTests
         model.Expression.Should().BeNull();
         model.Children.Should().BeNull();
         model.Items.Should().BeNull();
-        model.PrimitiveItems.Should().BeNull();
         model.HasExpression.Should().BeFalse();
     }
 
@@ -195,10 +194,15 @@ public class TemplateFieldModelTests
                 GenericArguments = ["Order"],
                 Items =
                 [
-                    [
-                        new() { Name = "Id", TypeName = "int", Kind = TypeKind.Primitive, Value = 1 },
-                        new() { Name = "Total", TypeName = "decimal", Kind = TypeKind.Primitive, Value = 9.99m }
-                    ]
+                    new()
+                    {
+                        Kind = TypeKind.Complex,
+                        Children =
+                        [
+                            new() { Name = "Id", TypeName = "int", Kind = TypeKind.Primitive, Value = 1 },
+                            new() { Name = "Total", TypeName = "decimal", Kind = TypeKind.Primitive, Value = 9.99m }
+                        ]
+                    }
                 ]
             }
         };
@@ -222,7 +226,12 @@ public class TemplateFieldModelTests
                 TypeName = "List<string>",
                 Kind = TypeKind.Collection,
                 GenericArguments = ["string"],
-                PrimitiveItems = ["foo", "bar", "baz"]
+                Items =
+                [
+                    new() { Value = "foo" },
+                    new() { Value = "bar" },
+                    new() { Value = "baz" },
+                ]
             }
         };
 
@@ -331,12 +340,12 @@ public class TemplateFieldModelTests
         orders.Name.Should().Be("Orders");
         orders.Kind.Should().Be(TypeKind.Collection);
         orders.Items.Should().HaveCount(1);
-        orders.Items![0].Should().HaveCount(2);
-        orders.Items[0][0].Name.Should().Be("Id");
+        orders.Items![0].Children.Should().HaveCount(2);
+        orders.Items[0].Children![0].Name.Should().Be("Id");
     }
 
-    [Fact(DisplayName = "FromJson maps array of strings to PrimitiveItems")]
-    public void FromJson_ArrayOfStrings_MapsToPrimitiveItems()
+    [Fact(DisplayName = "FromJson maps array of strings to one item each")]
+    public void FromJson_ArrayOfStrings_MapsToItems_ofValues()
     {
         var json = """{"Tags": ["foo", "bar", "baz"]}""";
 
@@ -346,8 +355,8 @@ public class TemplateFieldModelTests
         var tags = fields[0];
         tags.Name.Should().Be("Tags");
         tags.Kind.Should().Be(TypeKind.Collection);
-        tags.PrimitiveItems.Should().BeEquivalentTo(["foo", "bar", "baz"]);
-        tags.Items.Should().BeNull();
+        tags.Items!.Select(i => i.Value).Should().Equal("foo", "bar", "baz");
+        tags.IsPrimitiveCollection.Should().BeTrue();
     }
 
     [Fact(DisplayName = "FromJson maps integer value correctly")]
@@ -435,4 +444,99 @@ public class TemplateFieldModelTests
         restored[0].Expression.Should().Be("NewGuid()");
         restored[0].HasExpression.Should().BeTrue();
     }
+
+    [Theory(DisplayName = "Round-trip: saving without edits keeps every value as it was written")]
+    [InlineData("""{"a":[1,2]}""")]
+    [InlineData("""{"a":[true,null]}""")]
+    [InlineData("""{"a":[null]}""")]
+    [InlineData("""{"a":{}}""")]
+    [InlineData("""{"a":[]}""")]
+    [InlineData("""{"a":[{}]}""")]
+    [InlineData("""{"a":[{"a":1},2]}""")]
+    [InlineData("""{"a":[2,{"a":1}]}""")]
+    [InlineData("""{"a":[[1],[2,"x"],[]]}""")]
+    [InlineData("""{"a":12345678901234567890123}""")]
+    [InlineData("""{"a":0.1234567890123456789}""")]
+    [InlineData("""{"a":1.0,"b":1e3,"c":1e300,"d":-0}""")]
+    [InlineData("""{"a":"5","b":"true","c":"","d":null}""")]
+    [InlineData("""{"a":["{{NewGuid()}}","id {{NewGuid()}}"]}""")]
+    [InlineData("""{"a":{"b":{"c":[{"d":[1.50]}]}}}""")]
+    public void RoundTrip_from_json_changes_nothing(string json)
+    {
+        Compact(TemplateFieldModel.ToJson(TemplateFieldModel.FromJson(json))).Should().Be(json);
+    }
+
+    [Fact(DisplayName = "Editing one value leaves the others as they were written")]
+    public void Edited_value_replaces_only_itself()
+    {
+        var fields = TemplateFieldModel.FromJson("""{"a":1.0,"b":[1,2]}""");
+
+        fields[0].Value = 2.5m;
+
+        Compact(TemplateFieldModel.ToJson(fields)).Should().Be("""{"a":2.5,"b":[1,2]}""");
+    }
+
+    [Fact(DisplayName = "An expression set on a loaded value replaces it")]
+    public void Expression_replaces_loaded_value()
+    {
+        var fields = TemplateFieldModel.FromJson("""{"a":"x"}""");
+
+        fields[0].Expression = "NewGuid()";
+
+        Compact(TemplateFieldModel.ToJson(fields)).Should().Be("""{"a":"{{NewGuid()}}"}""");
+    }
+
+    [Fact(DisplayName = "Clearing a loaded value writes null, not the old value")]
+    public void Cleared_value_is_null()
+    {
+        var fields = TemplateFieldModel.FromJson("""{"a":5}""");
+
+        fields[0].Value = null;
+
+        Compact(TemplateFieldModel.ToJson(fields)).Should().Be("""{"a":null}""");
+    }
+
+    [Theory(DisplayName = "An item typed into an array takes the type of the array")]
+    [InlineData("""{"a":[1]}""", "9007199254740993", """{"a":[1,9007199254740993]}""")]
+    [InlineData("""{"a":[true]}""", "false", """{"a":[true,false]}""")]
+    [InlineData("""{"a":["1"]}""", "2", """{"a":["1","2"]}""")]
+    [InlineData("""{"a":[null,1]}""", "2", """{"a":[null,1,2]}""")]
+    public void Added_item_keeps_the_array_type(string json, string text, string expected)
+    {
+        var fields = TemplateFieldModel.FromJson(json);
+
+        fields[0].TryAddItem(text).Should().BeTrue();
+
+        Compact(TemplateFieldModel.ToJson(fields)).Should().Be(expected);
+    }
+
+    [Theory(DisplayName = "Text that is not a value of the array's type is refused")]
+    [InlineData("""{"a":[1]}""", "one")]
+    [InlineData("""{"a":[true]}""", "1")]
+    public void Item_of_the_wrong_type_is_refused(string json, string text)
+    {
+        var fields = TemplateFieldModel.FromJson(json);
+
+        fields[0].TryAddItem(text).Should().BeFalse();
+
+        Compact(TemplateFieldModel.ToJson(fields)).Should().Be(json);
+    }
+
+    [Theory(DisplayName = "JSON the field list can't represent is refused instead of read as empty")]
+    [InlineData("[1,2]")]
+    [InlineData("5")]
+    [InlineData("null")]
+    [InlineData("{ not json")]
+    [InlineData("""{"a":1,"a":2}""")]
+    [InlineData("""{"b":{"a":1,"a":2}}""")]
+    [InlineData("""{"b":[{"a":1,"a":2}]}""")]
+    [InlineData("")]
+    public void Unrepresentable_json_is_refused(string json)
+    {
+        TemplateFieldModel.TryFromJson(json, out var fields).Should().BeFalse();
+        fields.Should().BeEmpty();
+    }
+
+    private static string Compact(string json) =>
+        System.Text.RegularExpressions.Regex.Replace(json, @"\n\s*|(?<="":) ", "");
 }
