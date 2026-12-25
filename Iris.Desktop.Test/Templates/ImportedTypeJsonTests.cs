@@ -98,4 +98,24 @@ public class ImportedTypeJsonTests
 
         TemplateFunctions.GetCompatibleFunctions(mapped.TypeName).Should().ContainKey(function);
     }
+
+    public class Flags
+    {
+        public bool Paid { get; set; } = true;
+        public bool? Known { get; set; }
+        public List<bool> Each { get; set; } = [];
+    }
+
+    [Fact(DisplayName = "A box left unchecked saves as false, or as null when the type allows it")]
+    public void Unchecked_box_is_false()
+    {
+        var fields = Import<Flags>();
+        Field(fields, "Each").AddItem();
+
+        var flags = JsonSerializer.Deserialize<Flags>(TemplateFieldModel.ToJson(fields))!;
+
+        flags.Paid.Should().BeFalse();
+        flags.Known.Should().BeNull();
+        flags.Each.Should().Equal(false);
+    }
 }

@@ -531,6 +531,8 @@ public class TemplateFieldModelTests
     [InlineData("""{"b":{"a":1,"a":2}}""")]
     [InlineData("""{"b":[{"a":1,"a":2}]}""")]
     [InlineData("")]
+    [InlineData("""{"a":"x\ud83d"}""")]
+    [InlineData("""{"x\ud83d":1}""")]
     public void Unrepresentable_json_is_refused(string json)
     {
         TemplateFieldModel.TryFromJson(json, out var fields).Should().BeFalse();

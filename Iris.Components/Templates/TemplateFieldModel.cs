@@ -128,7 +128,7 @@ public partial class TemplateFieldModel
         Name = Name,
         TypeName = TypeName,
         Kind = Kind,
-        Value = Kind == TypeKind.Enum ? EnumValues?.FirstOrDefault() : null,
+        Value = Kind == TypeKind.Enum ? EnumValues?.FirstOrDefault() : IsBoolean ? false : null,
         EnumValues = EnumValues is not null ? [.. EnumValues] : null,
         GenericArguments = GenericArguments is not null ? [.. GenericArguments] : null,
         Children = Children?.Select(c => c.CloneShape()).ToList(),
@@ -154,6 +154,10 @@ public partial class TemplateFieldModel
 
         switch (prop.Kind)
         {
+            case TypeKind.Primitive when model.IsBoolean && !prop.IsNullable:
+                model.Value = false;
+                break;
+
             case TypeKind.Enum:
                 model.Value = prop.EnumValues?.FirstOrDefault();
                 break;
@@ -258,7 +262,7 @@ public partial class TemplateFieldModel
 
     /// <summary>
     /// False when a list of fields can't stand in for the JSON: it isn't valid, isn't an object,
-    /// or repeats a property name.
+    /// repeats a property name, or holds text .NET can't read.
     /// </summary>
     public static bool TryFromJson(string json, out List<TemplateFieldModel> fields)
     {
@@ -272,8 +276,10 @@ public partial class TemplateFieldModel
             fields = ParseJsonObject(root);
             return true;
         }
-        catch (JsonException)
+        // The second is text holding half of a surrogate pair.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            fields = [];
             return false;
         }
     }
