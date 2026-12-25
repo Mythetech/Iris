@@ -5,13 +5,14 @@
 @inherits Mythetech.Framework.Infrastructure.MessageBus.ComponentConsumer<ExportHistoryAsJson>
 
 @code {
-    [Inject] HistoryState HistoryState { get; set; } = default!;
+    [Inject] IHistoryService HistoryService { get; set; } = default!;
     [Inject] IFileSaveService FileSaveService { get; set; } = default!;
     [Inject] ISnackbar Snackbar { get; set; } = default!;
 
     protected override async Task Consume(ExportHistoryAsJson message, CancellationToken cancellationToken)
     {
-        var records = await HistoryState.GetUserHistoryAsync();
+        // Not from HistoryState, which holds only what the history page shows.
+        var records = await HistoryService.GetUserHistoryAsync(pageSize: int.MaxValue);
 
         if (records is null || records.Count == 0)
         {

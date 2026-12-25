@@ -49,6 +49,16 @@ public class HistoryRepositoryTests : IDisposable
         read.Timestamp.Should().Be(when);
     }
 
+    [Fact(DisplayName = "The largest page returns everything")]
+    public void Largest_page_returns_everything()
+    {
+        _settings.MaxRecords = 0;
+        var repository = Repository();
+        Seed(repository, 25);
+
+        repository.GetHistoryRecords(pageSize: int.MaxValue).Should().HaveCount(25);
+    }
+
     [Fact(DisplayName = "Reads are paged and ordered newest first")]
     public void Pages_in_the_query()
     {
