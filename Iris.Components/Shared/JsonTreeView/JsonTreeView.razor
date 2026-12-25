@@ -1,8 +1,15 @@
-﻿@using System.Text.Json.Nodes
+﻿@using System.Text.Json
 
-<MudTreeView T="string" Dense="@Dense" Hover="@Hover" ExpandOnClick="true">
-    <JsonTreeViewNode Node="Root" Sorted="@Sorted" />
-</MudTreeView>
+@if (Root is { ValueKind: JsonValueKind.Object or JsonValueKind.Array } root)
+{
+    <MudTreeView T="string" Dense="@Dense" Hover="@Hover" ExpandOnClick="true">
+        <JsonTreeViewNode Node="@root" Sorted="@Sorted" />
+    </MudTreeView>
+}
+else
+{
+    <MudText Typo="Typo.body2">@Json</MudText>
+}
 
 @code {
     /// <summary>
@@ -13,9 +20,9 @@
     public required string Json { get; set; }
 
     /// <summary>
-    /// Gets or sets the root node of the JSON to display.
+    /// Gets the root of the JSON to display, or null when it is not JSON.
     /// </summary>
-    public JsonNode? Root { get; set; }
+    public JsonElement? Root { get; private set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the tree contents are compacted.
@@ -43,7 +50,15 @@
     /// </summary>
     protected override void OnParametersSet()
     {
-        Root = JsonNode.Parse(Json);
+        try
+        {
+            using var document = JsonDocument.Parse(Json);
+            Root = document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            Root = null;
+        }
     }
 }
 

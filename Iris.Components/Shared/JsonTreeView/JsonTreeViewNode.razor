@@ -1,129 +1,65 @@
-﻿@using System.Text.Json
-@using System.Text.Json.Nodes
+@using System.Text.Json
 
-@if (Node is JsonObject)
+@foreach (var (key, value) in Children())
 {
-    @* Is sorting is enabled, sort by key *@
-    var nodes = Sorted ? Node.AsObject().OrderBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value) : Node.AsObject().ToDictionary(x => x.Key, x => x.Value);
-    @* Go through each item *@
-    foreach (var child in nodes)
+    @if (value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
     {
-        if (child.Value is JsonValue)
-        {
-            @* Get the type of value in this node *@
-            var valueKind = child.Value.AsValue().GetValue<JsonElement>().ValueKind;
-            switch (valueKind)
-            {
-                case JsonValueKind.String:
-                    var str = child.Value.AsValue().GetValue<string>();
-                    @*Special for null*@
-                    if (str == "null")
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="null" Icon="@IrisIcons.Types.None" />
-                    }
-                    @* Could be a date *@
-                    else if (DateTime.TryParse(str, out DateTime date))
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="@date.ToString()" Icon="@IrisIcons.Types.Date" />
-                    }
-                    @* Could be a GUID *@
-                    else if (Guid.TryParse(str, out Guid guid))
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="@str" Icon="@IrisIcons.Types.Key" />
-                    }
-                    @* Fall back to string *@
-                    else
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="@str" Icon="@IrisIcons.Types.String" />
-                    }
-                    break;
-                case JsonValueKind.Number:
-                    if (child.Value.AsValue().TryGetValue<int>(out var number))
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="@number.ToString()" Icon="@IrisIcons.Types.Number" />
-                    }
-                    else if (child.Value.AsValue().TryGetValue<float>(out var floatNumber))
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="@floatNumber.ToString()" Icon="@IrisIcons.Types.Number" />
-                    }
-                    else if (child.Value.AsValue().TryGetValue<decimal>(out var decimalNumber))
-                    {
-                        <JsonTreeViewItem Key="@child.Key" Value="@decimalNumber.ToString()" Icon="@IrisIcons.Types.Number" />
-                    }
-                    break;
-                case JsonValueKind.True:
-                    <JsonTreeViewItem Key="@child.Key" Value="true" Icon="@IrisIcons.Types.True" />
-                    break;
-                case JsonValueKind.False:
-                    <JsonTreeViewItem Key="@child.Key" Value="false" Icon="@IrisIcons.Types.False" />
-                    break;
-                case JsonValueKind.Null:
-                    <JsonTreeViewItem Key="@child.Key" Value="null" Icon="@IrisIcons.Types.None" />
-                    break;
-            }
-        }
-        else if (child.Value is JsonArray)
-        {
-            var count = 0;
-            @* Iterate each array element *@
-            foreach (var c in child.Value.AsArray())
-            {
-                count++;
+        var (kind, count) = value.ValueKind == JsonValueKind.Object
+            ? ("Object", value.EnumerateObject().Count())
+            : ("Array", value.GetArrayLength());
 
-                <JsonTreeViewItem Nested="true" Key="@child.Value!.GetPropertyName()" Value="@($"Array {child.Value.AsArray().Count}")" Icon="@IrisIcons.Types.Array">
-                    @if (c is JsonValue)
-                    {
-                        var valueKind = c.AsValue().GetValue<JsonElement>().ValueKind;
-                        switch (valueKind)
-                        {
-                            case JsonValueKind.String:
-                                var str = c.AsValue().GetValue<string>
-                                    ();
-                                <JsonTreeViewItem Key="@($"{count - 1}")" Value="@str" Icon="@IrisIcons.Types.ArrayItem" />
-                                break;
-                        }
-                    }
-                    else
-                    {
-                        <JsonTreeViewNode Node="@c" Sorted="@Sorted" />
-                    }
-
-                </JsonTreeViewItem>
-            }
-        }
-        else if (child.Value is JsonObject)
-        {
-            var jsonObject = child.Value.AsObject();
-            if (!jsonObject.Any())
-            {
-                <JsonTreeViewItem Key="@child.Key" Value="Object Empty" Icon="@IrisIcons.Types.Object" />
-            }
-            else
-            {
-
-                <JsonTreeViewItem Nested="true" Key="@child.Key" Value="@($"Object {jsonObject.AsObject().Count}")" Icon="@IrisIcons.Types.Object">
-                    <JsonTreeViewNode Node="@child.Value" Sorted="@Sorted" />
-                </JsonTreeViewItem>
-            }
-        }
-        else if (child.Value is null)
-        {
-            <JsonTreeViewItem Key="@child.Key" Value="null" Icon="@IrisIcons.Types.None" />
-        }
+        <JsonTreeViewItem Nested="true" Key="@key" Value="@($"{kind} {(count == 0 ? "Empty" : count)}")" Icon="@IconFor(value)"
+                          ChildContent="@(count == 0 ? null : ChildrenOf(value))" />
+    }
+    else
+    {
+        <JsonTreeViewItem Key="@key" Value="@TextOf(value)" IsNull="@(value.ValueKind == JsonValueKind.Null)" Icon="@IconFor(value)" />
     }
 }
 
 @code {
     /// <summary>
-    /// Gets or sets the node to display (including children).
+    /// Gets or sets the object or array whose content is displayed.
     /// </summary>
     [Parameter]
     [EditorRequired]
-    public required JsonNode Node { get; set; }
+    public JsonElement Node { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether items are sorted by key.
     /// </summary>
     [Parameter]
     public bool Sorted { get; set; }
+
+    private RenderFragment ChildrenOf(JsonElement value) => @<JsonTreeViewNode Node="@value" Sorted="@Sorted" />;
+
+    private IEnumerable<(string Key, JsonElement Value)> Children()
+    {
+        if (Node.ValueKind == JsonValueKind.Array)
+            return Node.EnumerateArray().Select((item, index) => (index.ToString(), item));
+
+        if (Node.ValueKind != JsonValueKind.Object)
+            return [];
+
+        var properties = Node.EnumerateObject().Select(x => (x.Name, x.Value));
+
+        return Sorted ? properties.OrderBy(x => x.Name) : properties;
+    }
+
+    // Raw text rather than a parsed number, which would round what the message carries.
+    private static string TextOf(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+
+    private static string IconFor(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => IrisIcons.Types.Object,
+        JsonValueKind.Array => IrisIcons.Types.Array,
+        JsonValueKind.Number => IrisIcons.Types.Number,
+        JsonValueKind.True => IrisIcons.Types.True,
+        JsonValueKind.False => IrisIcons.Types.False,
+        JsonValueKind.String when DateTime.TryParse(value.GetString(), out _) => IrisIcons.Types.Date,
+        JsonValueKind.String when Guid.TryParse(value.GetString(), out _) => IrisIcons.Types.Key,
+        JsonValueKind.String => IrisIcons.Types.String,
+        _ => IrisIcons.Types.None
+    };
 }

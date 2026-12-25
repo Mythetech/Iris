@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Bunit;
 using FluentAssertions;
 using Iris.Components.Shared.JsonTreeView;
@@ -15,7 +14,7 @@ namespace Iris.Components.Test
         {
             // Arrange
             var json = "{\"stringValue\":\"test\",\"intValue\":123,\"boolValue\":true,\"dateValue\":\"2024-07-05T08:43:12.373729-04:00\"}";
-            var node = JsonNode.Parse(json);
+            var node = JsonDocument.Parse(json).RootElement;
 
             // Act
             var cut = Render<JsonTreeViewNode>(parameters => parameters
