@@ -298,6 +298,10 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             {
                 return new Failure<bool>(ex.Message);
             }
+            catch (JsonException)
+            {
+                return new Failure<bool>("The message is not valid JSON.");
+            }
 
             FrameworkCompatibility.RemoveDropped(request, compatibility);
         }
