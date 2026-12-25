@@ -23,10 +23,11 @@ public class PackagesPageTests : IrisTestContext
         AddPopoverProvider();
     }
 
-    private static AssemblyData Uploaded() => new()
+    private static AssemblyData Uploaded(string version = "1.0.0.0") => new()
     {
         Name = "Contracts",
-        FullyQualifiedName = "Contracts, Version=1.0.0.0",
+        Version = version,
+        FullyQualifiedName = $"Contracts, Version={version}",
         ExportedTypes = [new TypeData { Name = "OrderPlaced", FullyQualifiedName = "Contracts.OrderPlaced" }],
     };
 
@@ -51,5 +52,21 @@ public class PackagesPageTests : IrisTestContext
         cut.Markup.Should().Contain("Contracts");
 
         firstLoad.SetResult([]);
+    }
+
+    [Fact(DisplayName = "Uploading a new version of a package lists it once")]
+    public async Task New_version_takes_the_old_ones_row()
+    {
+        _packages.GetLoadedAssembliesAsync().Returns([Uploaded()]);
+        _files.OpenFileAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<FileFilter[]?>())
+            .Returns(["/tmp/Contracts.dll"]);
+        _packages.UploadAssemblyAsync(Arg.Any<string>())
+            .Returns(new Success<AssemblyData>(Uploaded("2.0.0.0")));
+
+        var cut = Render<Packages>();
+        await cut.Find("button").ClickAsync(new());
+
+        cut.FindComponent<PackageTreeView>().Instance.Assemblies.Should().ContainSingle()
+            .Which.Version.Should().Be("2.0.0.0");
     }
 }

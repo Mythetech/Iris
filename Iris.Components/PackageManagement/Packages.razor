@@ -91,7 +91,9 @@
 
             // Assemblies is only assigned in OnInitializedAsync, so an upload that
             // finished before the initial load threw on a null list.
-            (Assemblies ??= []).Add(result.Value);
+            Assemblies ??= [];
+            Assemblies.RemoveAll(a => a.Name == result.Value.Name);
+            Assemblies.Add(result.Value);
 
             StateHasChanged();
         }
