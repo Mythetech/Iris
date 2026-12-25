@@ -101,6 +101,8 @@ namespace Iris.Brokers.RabbitMQ
         public IReadOnlySet<TransportProperty> SupportedProperties { get; } =
             new HashSet<TransportProperty>(Enum.GetValues<TransportProperty>());
 
+        private const string DefaultExchange = "amq.default";
+
         public async Task SendAsync(EndpointDetails endpoint, MessageRequest message)
         {
             // The management API honours only the standard AMQP basic-property names at the
@@ -126,11 +128,18 @@ namespace Iris.Brokers.RabbitMQ
             if (transport.Persistent is not null) properties["delivery_mode"] = transport.Persistent.Value ? 2 : 1;
 
             var exchange = endpoint?.Type?.Equals("queue", StringComparison.OrdinalIgnoreCase) ?? true
-                ? "amq.default"
+                ? DefaultExchange
                 : endpoint!.Name;
 
-            await _client.PublishAsync(_vhost, exchange,
-                new PublishInfo(endpoint?.Name ?? "/", message.Json, Properties: properties));
+            var routingKey = endpoint?.Name ?? "/";
+            var result = await _client.PublishAsync(_vhost, exchange,
+                new PublishInfo(routingKey, message.Json, Properties: properties));
+
+            // The broker accepts a message no queue is bound for, and drops it.
+            if (!result.Routed)
+                throw new InvalidOperationException(exchange == DefaultExchange
+                    ? $"There is no queue named '{routingKey}'."
+                    : $"No queue on exchange '{exchange}' takes messages with the routing key '{routingKey}', so RabbitMQ dropped it.");
         }
 
         // AMQP has no timestamp header type the management API will accept from JSON, so

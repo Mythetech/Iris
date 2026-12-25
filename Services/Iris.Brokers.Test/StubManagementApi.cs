@@ -19,17 +19,21 @@ public sealed class StubManagementApi : HttpMessageHandler
     public ManagementClient Client() =>
         new(new HttpClient(this) { BaseAddress = new Uri("http://localhost:15672") }, "guest", "guest");
 
+    /// <summary>What the broker says about a publish: whether any queue took the message.</summary>
+    public bool Routed { get; set; } = true;
+
     public IReadOnlyList<string> MessagesIn(string queue) => _messages[queue];
 
     public StubManagementApi Queue(
         string name, string? deadLetterExchange = null, string? deadLetterRoutingKey = null, string[]? boundWith = null,
-        string? policyRoutingKey = null, params string[] messages)
+        string? policyRoutingKey = null, string? policyExchange = null, params string[] messages)
     {
         var arguments = new Dictionary<string, object>();
         if (deadLetterExchange is not null) arguments["x-dead-letter-exchange"] = deadLetterExchange;
         if (deadLetterRoutingKey is not null) arguments["x-dead-letter-routing-key"] = deadLetterRoutingKey;
 
         var policy = new Dictionary<string, object>();
+        if (policyExchange is not null) policy["dead-letter-exchange"] = policyExchange;
         if (policyRoutingKey is not null) policy["dead-letter-routing-key"] = policyRoutingKey;
 
         _messages[name] = messages.ToList();
