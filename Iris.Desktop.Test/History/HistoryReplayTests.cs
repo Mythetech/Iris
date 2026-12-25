@@ -82,6 +82,21 @@ public class HistoryReplayTests
         replayed.HeaderTypeOf("name").Should().Be(HeaderDataType.String);
     }
 
+    [Fact(DisplayName = "The first send of a session is shown once")]
+    public async Task First_send_is_shown_once()
+    {
+        using var database = new TempDatabase();
+        var repository = new HistoryRepository(database.Context, new HistorySettings(), NullLogger<HistoryRepository>.Instance);
+        var state = new HistoryState(new LocalHistoryService(repository, NullLogger<LocalHistoryService>.Instance));
+        var recorder = new MessageRecorder(state, repository);
+
+        await recorder.Consume(new MessageSent { Address = "fake://broker", Provider = "RabbitMq", Endpoint = "first" });
+        state.History.Should().ContainSingle();
+
+        await recorder.Consume(new MessageSent { Address = "fake://broker", Provider = "RabbitMq", Endpoint = "second" });
+        state.History!.Select(r => r.EventParameters!["Endpoint"]).Should().Equal("first", "second");
+    }
+
     [Fact(DisplayName = "History recorded before transport properties were kept still replays")]
     public void Older_record_replays()
     {

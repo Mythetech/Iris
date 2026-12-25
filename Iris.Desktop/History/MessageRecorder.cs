@@ -31,6 +31,10 @@ public class MessageRecorder : IConsumer<MessageSent>
             Source = "Local"
         };
         
+        // Loaded before the write: a load after it would already hold this record, and add it twice.
+        if (_state.History is null)
+            await _state.GetUserHistoryAsync();
+
         _db.AddHistoryRecord(record);
         
         // A replay reads its message back from these, and only stored records have them filled in.
