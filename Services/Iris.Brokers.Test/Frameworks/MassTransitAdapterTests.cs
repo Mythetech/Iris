@@ -99,4 +99,29 @@ public class MassTransitAdapterTests
             .EnumerateArray()
             .Select(e => e.GetString()!)
             .ToArray();
+
+    [Theory(DisplayName = "An endpoint named after a nested type becomes that type's urn")]
+    [InlineData("MyApp.Messages:Orders-Placed", "urn:message:MyApp.Messages:Orders+Placed")]
+    [InlineData("MyApp.Messages/Orders-Placed", "urn:message:MyApp.Messages:Orders+Placed")]
+    [InlineData("My-App.Messages:Orders-Placed", "urn:message:My-App.Messages:Orders+Placed")]
+    [InlineData("MyApp.Messages:Fault--MyApp.Messages:Placed--", "urn:message:MyApp.Messages:Fault--MyApp.Messages:Placed--")]
+    public void Nested_type_endpoint(string endpoint, string expectedUrn)
+    {
+        var adapter = new MassTransitAdapter();
+
+        MessageTypesOf(adapter.CreateWrappedMessage(MessageRequest.Create(endpoint, "{}", false)))
+            .Should().Equal(expectedUrn);
+        // The send pipeline fills a blank type name in with the endpoint's name.
+        MessageTypesOf(adapter.CreateWrappedMessage(MessageRequest.Create(endpoint, "{}", false, endpoint)))
+            .Should().Equal(expectedUrn);
+    }
+
+    [Fact(DisplayName = "A type name that was typed in is not rewritten")]
+    public void Explicit_type_name_keeps_its_dash()
+    {
+        var body = new MassTransitAdapter().CreateWrappedMessage(
+            MessageRequest.Create("orders", "{}", false, "MyApp.Messages:Orders-Placed"));
+
+        MessageTypesOf(body).Should().Equal("urn:message:MyApp.Messages:Orders-Placed");
+    }
 }
