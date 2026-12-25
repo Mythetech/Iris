@@ -69,4 +69,12 @@ public class PackagesPageTests : IrisTestContext
         cut.FindComponent<PackageTreeView>().Instance.Assemblies.Should().ContainSingle()
             .Which.Version.Should().Be("2.0.0.0");
     }
+
+    [Fact(DisplayName = "The page says that a package's code can run")]
+    public void Says_that_package_code_runs()
+    {
+        _packages.GetLoadedAssembliesAsync().Returns([Uploaded()]);
+
+        Render<Packages>().Markup.Should().Contain("Iris can run code from a package");
+    }
 }
