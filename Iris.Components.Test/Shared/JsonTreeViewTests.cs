@@ -74,4 +74,10 @@ public class JsonTreeViewTests : IrisTestContext
     [Fact(DisplayName = "Text that is not JSON is shown as it is")]
     public void Text_that_is_not_json_is_shown() =>
         Render<JsonTreeView>(p => p.Add(x => x.Json, "plain <text>")).Markup.Should().Contain("plain &lt;text&gt;");
+
+    [Theory(DisplayName = "Text cut off inside an emoji is shown escaped instead of failing")]
+    [InlineData("""{"a":"x\ud83d"}""", "a", "\"x\\ud83d\"")]
+    [InlineData("""{"x\ud83d":"b"}""", "x\\ud83d", "b")]
+    public void Broken_text_is_shown_raw(string json, string key, string value) =>
+        Rows(json).Should().Equal((key, value));
 }

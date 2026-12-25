@@ -1,3 +1,5 @@
+@using System.Runtime.InteropServices
+@using System.Text
 @using System.Text.Json
 
 @foreach (var (key, value) in Children())
@@ -41,14 +43,30 @@
         if (Node.ValueKind != JsonValueKind.Object)
             return [];
 
-        var properties = Node.EnumerateObject().Select(x => (x.Name, x.Value));
+        var properties = Node.EnumerateObject().Select(x => (Name: NameOf(x), x.Value));
 
         return Sorted ? properties.OrderBy(x => x.Name) : properties;
     }
 
     // Raw text rather than a parsed number, which would round what the message carries.
     private static string TextOf(JsonElement value) =>
-        value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+        value.ValueKind == JsonValueKind.String ? Unescaped(() => value.GetString()!, value.GetRawText) : value.GetRawText();
+
+    private static string NameOf(JsonProperty property) =>
+        Unescaped(() => property.Name, () => Encoding.UTF8.GetString(JsonMarshal.GetRawUtf8PropertyName(property)));
+
+    // Valid JSON can hold half of a surrogate pair, which .NET refuses to turn into a string.
+    private static string Unescaped(Func<string> read, Func<string> readRaw)
+    {
+        try
+        {
+            return read();
+        }
+        catch (InvalidOperationException)
+        {
+            return readRaw();
+        }
+    }
 
     private static string IconFor(JsonElement value) => value.ValueKind switch
     {
@@ -57,8 +75,8 @@
         JsonValueKind.Number => IrisIcons.Types.Number,
         JsonValueKind.True => IrisIcons.Types.True,
         JsonValueKind.False => IrisIcons.Types.False,
-        JsonValueKind.String when DateTime.TryParse(value.GetString(), out _) => IrisIcons.Types.Date,
-        JsonValueKind.String when Guid.TryParse(value.GetString(), out _) => IrisIcons.Types.Key,
+        JsonValueKind.String when DateTime.TryParse(TextOf(value), out _) => IrisIcons.Types.Date,
+        JsonValueKind.String when Guid.TryParse(TextOf(value), out _) => IrisIcons.Types.Key,
         JsonValueKind.String => IrisIcons.Types.String,
         _ => IrisIcons.Types.None
     };
