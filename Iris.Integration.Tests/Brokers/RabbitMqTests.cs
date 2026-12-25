@@ -28,7 +28,7 @@ namespace Iris.Integration.Tests.Brokers
             // Arrange
             var connectionData = new ConnectionData()
             {
-                ConnectionString = _rabbitMqContainer.GetConnectionString(),
+                ConnectionString = $"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}",
                 Username = "guest",
                 Password = "guest"
             };
@@ -37,7 +37,7 @@ namespace Iris.Integration.Tests.Brokers
 
 
             // Act
-            var connection = await provider.ConnectAsync(connectionData, TestContext.Current.CancellationToken, discoverEndpoints: false);
+            var connection = await provider.ConnectAsync(connectionData, TestContext.Current.CancellationToken, discoverEndpoints: true);
 
             // Assert
             connection.Should().NotBeNull();
@@ -48,36 +48,40 @@ namespace Iris.Integration.Tests.Brokers
         [Fact(DisplayName = "Can send message to docker RabbitMq", Timeout = 120000)]
         public async Task Can_SendMessageTo_DockerRabbitMQ()
         {
-            // Arrange
-            var port = _rabbitMqContainer.GetMappedPublicPort(15672);
+            const string queue = "integration-test";
+            var connection = await CreateAndSeedAsync(queue, 0, TestContext.Current.CancellationToken);
 
-            var data = new ConnectionData()
+            await connection.SendAsync(Queue(queue), MessageRequest.Create(queue, "{\"Red\":0}", generateIrisHeaders: false));
+
+            connection.Address.Should().Be($"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}");
+            var received = await Eventually.NonEmptyAsync(
+                _ => ((IMessageReceiver)connection).ReceiveAsync(Queue(queue), 10),
+                "the message reaches the queue",
+                TestContext.Current.CancellationToken);
+            received.Should().ContainSingle().Which.Body.Should().Be("{\"Red\":0}");
+        }
+
+        [Fact(DisplayName = "Sending to a queue that does not exist fails", Timeout = 120000)]
+        public async Task Send_to_missing_queue_fails()
+        {
+            var connection = await CreateAndSeedAsync("iris-present", 0, TestContext.Current.CancellationToken);
+
+            var send = () => connection.SendAsync(Queue("iris-absent"), MessageRequest.Create("iris-absent", "{}", generateIrisHeaders: false));
+
+            await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*iris-absent*");
+        }
+
+        [Fact(DisplayName = "Connecting with a wrong password says the login was refused", Timeout = 120000)]
+        public async Task Wrong_password_is_refused()
+        {
+            var connect = () => new RabbitMqConnector().ConnectAsync(new ConnectionData
             {
-                ConnectionString = $"http://localhost:{port}",
+                ConnectionString = $"http://localhost:{_rabbitMqContainer.GetMappedPublicPort(15672)}",
                 Username = "guest",
-                Password = "guest"
-            };
+                Password = "wrong",
+            }, TestContext.Current.CancellationToken);
 
-            var connector = new RabbitMqConnector();
-
-            // Act
-            var connection = await connector!.ConnectAsync(data, TestContext.Current.CancellationToken, discoverEndpoints: false);
-
-            Func<Task> act = async () =>
-            {
-                await connection!.SendAsync(new EndpointDetails()
-                {
-                    Provider = "rabbitmq",
-                    Address = _rabbitMqContainer.IpAddress,
-                    Type = "queue",
-                    Name = "integration-test"
-                }, MessageRequest.Create(messageType: "integration-test", json: "{\"Red\": 0, \"Green\": 20, \"Blue\": 30}", generateIrisHeaders: false));
-            };
-
-            // Assert
-            connection.Should().NotBeNull();
-            connection!.Address.Should().ContainEquivalentOf(data.ConnectionString[..(data.ConnectionString.Length - 1)]);
-            await act.Should().NotThrowAsync();
+            await connect.Should().ThrowAsync<Iris.Brokers.Exceptions.InvalidConnectionException>().WithMessage("*refused the login*");
         }
 
         private async Task<IConnection> CreateAndSeedAsync(string queueName, int count, CancellationToken cancellationToken)
