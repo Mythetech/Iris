@@ -156,8 +156,8 @@
 
         if (!string.IsNullOrWhiteSpace(Endpoint))
         {
-            var e = _endpoints?.FirstOrDefault(x => MessagingRoute.Names(x, Provider, Endpoint, Type));
-            if (e != null)
+            // More than one match means the link doesn't say which; picking one could send to the wrong broker.
+            if (_endpoints?.Where(x => MessagingRoute.Names(x, Provider, Endpoint, Type)).ToList() is [var e])
             {
                 _selectedEndpoint = e;
                 StateHasChanged();
@@ -180,12 +180,16 @@
     /// <summary>
     /// Shared by the ProviderSelector's ValueChanged and the query-string driven
     /// initialization path, so a runtime provider change always reloads the framework
-    /// list the same way the initial load does. Does not clear the selected endpoint,
-    /// matching the query-string path's existing behavior.
+    /// list the same way the initial load does.
     /// </summary>
-    private async Task OnProviderChangedAsync(Provider provider)
+    private async Task OnProviderChangedAsync(Provider? provider)
     {
         _selectedProvider = provider;
+
+        // A send combines the connection with the endpoint's name, and the new broker may have a namesake.
+        if (_selectedEndpoint?.Address != provider?.Address)
+            _selectedEndpoint = null;
+
         await LoadFrameworksAsync();
     }
 
