@@ -6,6 +6,7 @@
 @using Iris.Contracts.Assemblies.Models
 @using Iris.Contracts.Messaging.Frameworks
 @using Iris.Components.PackageManagement
+@using Iris.Components.Shared.Snackbar
 @inherits IrisPageBase
 @implements IDisposable
 
@@ -231,7 +232,7 @@
 
             // Per-iteration progress: matches the pre-extraction behaviour where every
             // send in a Repeat run surfaced its own success/failure snackbar.
-            var progress = new Progress<Result<bool>>(r => HandleResult(r));
+            var progress = new Progress<Result<bool>>(ReportResult);
 
             await SendOrchestrator.SendAsync(
                 new SendContext
@@ -248,6 +249,12 @@
 
             StateHasChanged();
         }
+    }
+
+    private void ReportResult(Result<bool> result)
+    {
+        var (message, severity) = result.ToNotification();
+        Snackbar.AddIrisNotification(message, severity);
     }
 
     private async Task LoadTemplateToEditor(Contracts.Templates.Models.Template template)

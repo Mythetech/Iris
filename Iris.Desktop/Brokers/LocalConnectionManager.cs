@@ -12,6 +12,7 @@ using Iris.Contracts.Assemblies;
 using Iris.Contracts.Brokers.Endpoints;
 using Iris.Contracts.Brokers.Models;
 using Iris.Contracts.Brokers.Events;
+using Iris.Contracts.Messaging;
 using Iris.Contracts.Messaging.Events;
 using Iris.Contracts.Messaging.Frameworks;
 using Iris.Contracts.Messaging.Models;
@@ -330,6 +331,8 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             return new Failure<bool>($"send failed: {ex.Message}");
         }
 
+        var carriesHeaders = connection is IHeaderCarrier;
+
         var evt = new MessageSent
         {
             Address = message.Address,
@@ -337,13 +340,17 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             Message = request.Json,
             Endpoint = message.MessageType,
             EndpointType = endpointType,
-            Headers = request.Headers,
+            Headers = carriesHeaders ? request.Headers : [],
             Properties = request.Properties,
             TransportProperties = request.TransportProperties.ToDictionary(),
-            HeaderTypes = request.TypedHeaders(),
+            HeaderTypes = carriesHeaders ? request.TypedHeaders() : [],
         };
 
         await _bus.PublishAsync(evt);
+
+        // The Iris header is added by a setting, so losing it is not worth a warning on every send.
+        if (!carriesHeaders && message.Headers?.Keys.Any(k => k != IrisHeaders.Key) == true)
+            return new Success<bool>(true, "Message sent without its headers, because this connection can't carry them.");
 
         return Success<bool>.Create();
     }

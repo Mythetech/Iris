@@ -78,14 +78,7 @@
 
     private void ReportResult(Result<bool> result)
     {
-        if (result is null || result.Error || !result.Value)
-        {
-            var message = string.IsNullOrWhiteSpace(result?.Message) ? "Send failed" : result.Message;
-            Snackbar.AddIrisNotification(message, Severity.Error);
-        }
-        else
-        {
-            Snackbar.AddIrisNotification("Message sent", Severity.Success);
-        }
+        var (message, severity) = result.ToNotification();
+        Snackbar.AddIrisNotification(message, severity);
     }
 }

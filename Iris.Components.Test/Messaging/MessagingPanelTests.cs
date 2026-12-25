@@ -214,6 +214,27 @@ public class MessagingPanelTests : IrisTestContext
             Arg.Any<string?>());
     }
 
+    [Fact]
+    public async Task Send_ThatLeftSomethingOut_ShowsAWarning()
+    {
+        _orchestrator
+            .SendAsync(Arg.Any<SendContext>(), Arg.Any<IProgress<Result<bool>>?>(), Arg.Any<CancellationToken>())
+            .Returns(new Success<bool>(true, "Sent without its headers."));
+
+        var cut = Render<MessagingPanel>();
+
+        await SelectProviderAndEndpointAsync(cut);
+
+        await cut.Find("textarea").InputAsync(new() { Value = "{\"orderId\":\"1\"}" });
+        await cut.Find("button.messaging-panel-send").ClickAsync(new());
+
+        _snackbar.Received(1).Add(
+            "Sent without its headers.",
+            Severity.Warning,
+            Arg.Any<Action<SnackbarOptions>?>(),
+            Arg.Any<string?>());
+    }
+
     private static async Task SelectProviderAndEndpointAsync(IRenderedComponent<MessagingPanel> cut)
     {
         var provider = new Provider { Name = "RabbitMq", Address = "http://127.0.0.1:15672" };

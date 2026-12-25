@@ -84,6 +84,17 @@ public class RecentHistoryTabListTests : IrisTestContext
             .Which.Severity.Should().Be(Severity.Success);
     }
 
+    [Fact(DisplayName = "A Re-Send that left something out warns about it")]
+    public async Task Resend_shows_a_warning()
+    {
+        _messages.SendMessageAsync(Arg.Any<Message>()).Returns(new Success<bool>(true, "Sent without its headers."));
+
+        await ResendAsync();
+
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.Should().ContainSingle()
+            .Which.Severity.Should().Be(Severity.Warning);
+    }
+
     [Fact(DisplayName = "Re-Send leaves the type open for history recorded without one")]
     public async Task Resend_of_an_older_record_does_not_guess()
     {
