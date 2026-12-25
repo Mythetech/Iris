@@ -109,12 +109,16 @@ public static class TypeMapper
 
     private static PropertyData MapTypeAsPropertyData(Type type, string name, int currentDepth, int maxDepth, HashSet<Type> visited)
     {
+        var underlying = Nullable.GetUnderlyingType(type);
+        type = underlying ?? type;
+
         var kind = ClassifyType(type);
         var data = new PropertyData
         {
             Name = name,
             TypeName = GetReadableTypeName(type),
-            Kind = kind
+            Kind = kind,
+            IsNullable = underlying != null
         };
 
         switch (kind)

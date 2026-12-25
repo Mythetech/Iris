@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Iris.Brokers.Frameworks;
 using Iris.Brokers.Models;
+using Iris.Contracts.Messaging.Frameworks;
 using Xunit;
 
 namespace Iris.Brokers.Test.Frameworks;
@@ -99,4 +100,39 @@ public class MassTransitAdapterTests
             .EnumerateArray()
             .Select(e => e.GetString()!)
             .ToArray();
+
+    [Theory(DisplayName = "An endpoint named after a nested type becomes that type's urn")]
+    [InlineData("MyApp.Messages:Orders-Placed", "urn:message:MyApp.Messages:Orders+Placed")]
+    [InlineData("MyApp.Messages/Orders-Placed", "urn:message:MyApp.Messages:Orders+Placed")]
+    [InlineData("My-App.Messages:Orders-Placed", "urn:message:My-App.Messages:Orders+Placed")]
+    [InlineData("MyApp.Messages:Fault--MyApp.Messages:Placed--", "urn:message:MyApp.Messages:Fault--MyApp.Messages:Placed--")]
+    public void Nested_type_endpoint(string endpoint, string expectedUrn)
+    {
+        var adapter = new MassTransitAdapter();
+
+        MessageTypesOf(adapter.CreateWrappedMessage(MessageRequest.Create(endpoint, "{}", false)))
+            .Should().Equal(expectedUrn);
+        // The send pipeline fills a blank type name in with the endpoint's name.
+        MessageTypesOf(adapter.CreateWrappedMessage(MessageRequest.Create(endpoint, "{}", false, endpoint)))
+            .Should().Equal(expectedUrn);
+    }
+
+    [Fact(DisplayName = "A type name that was typed in is not rewritten")]
+    public void Explicit_type_name_keeps_its_dash()
+    {
+        var body = new MassTransitAdapter().CreateWrappedMessage(
+            MessageRequest.Create("orders", "{}", false, "MyApp.Messages:Orders-Placed"));
+
+        MessageTypesOf(body).Should().Equal("urn:message:MyApp.Messages:Orders-Placed");
+    }
+
+    [Fact(DisplayName = "A type name typed in the same as the endpoint is not rewritten")]
+    public void Explicit_type_name_equal_to_the_endpoint_keeps_its_dash()
+    {
+        var request = MessageRequest.Create("orders:created-v1", "{}", false, "orders:created-v1",
+            properties: new() { [FrameworkInputs.TypeName] = "orders:created-v1" });
+
+        MessageTypesOf(new MassTransitAdapter().CreateWrappedMessage(request))
+            .Should().Equal("urn:message:orders:created-v1");
+    }
 }

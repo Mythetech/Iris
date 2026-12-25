@@ -174,6 +174,27 @@ public class DestructiveReadTests
         received[1].Headers.Should().ContainKey("iris.not_removed");
     }
 
+    [Fact(DisplayName = "SQS binary attributes are shown as base64, next to the text ones")]
+    public async Task Sqs_attributes_are_readable()
+    {
+        using var client = new QueueWithAStuckMessage(new Message
+        {
+            MessageId = "1",
+            Body = "body",
+            ReceiptHandle = "ok",
+            MessageAttributes = new()
+            {
+                ["tenant"] = new() { DataType = "String", StringValue = "acme" },
+                ["signature"] = new() { DataType = "Binary", BinaryValue = new MemoryStream([1, 2, 255]) },
+            },
+        });
+
+        var received = await new AmazonSimpleQueueServiceConnection(Metadata(), client)
+            .ReceiveAsync(Orders, 10, TestContext.Current.CancellationToken);
+
+        received.Single().Properties.Should().Contain("tenant", "acme").And.Contain("signature", "AQL/");
+    }
+
     [Fact(DisplayName = "A Queue Storage delete that fails does not hide the messages that were deleted")]
     public async Task Queue_storage_shows_everything_when_a_delete_fails()
     {
@@ -197,8 +218,31 @@ public class DestructiveReadTests
         received[1].Headers.Should().ContainKey("iris.not_removed");
     }
 
+    [Theory(DisplayName = "A Queue Storage body is decoded only when it is base64 text")]
+    [InlineData("eyJpZCI6MX0=", "{\"id\":1}")]
+    [InlineData("{\"id\":1}", "{\"id\":1}")]
+    [InlineData("order", "order")]
+    // Valid base64, but the bytes are not text.
+    [InlineData("test", "test")]
+    [InlineData("", "")]
+    public async Task Queue_storage_decodes_each_message(string stored, string shown)
+    {
+        var queue = Substitute.For<QueueClient>();
+        var service = Substitute.For<QueueServiceClient>();
+        service.GetQueueClient("orders").Returns(queue);
+        queue.PeekMessagesAsync(Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Returns(Response.FromValue<PeekedMessage[]>(
+                [QueuesModelFactory.PeekedMessage("1", stored, 0)], Substitute.For<Response>()));
+
+        var peeked = await new AzureQueueStorageConnection(
+                Metadata(), service, NullLogger<AzureQueueStorageConnection>.Instance)
+            .PeekAsync(Orders, 10, TestContext.Current.CancellationToken);
+
+        peeked.Should().ContainSingle().Which.Body.Should().Be(shown);
+    }
+
     // A subclass because the client's constructor calls virtual members a substitute cannot answer.
-    private sealed class QueueWithAStuckMessage() : AmazonSQSClient(
+    private sealed class QueueWithAStuckMessage(params Message[] messages) : AmazonSQSClient(
         new BasicAWSCredentials("test", "test"), new AmazonSQSConfig { ServiceURL = "http://localhost:9324" })
     {
         public override Task<GetQueueUrlResponse> GetQueueUrlAsync(string queueName, CancellationToken cancellationToken = default) =>
@@ -208,7 +252,7 @@ public class DestructiveReadTests
             ReceiveMessageRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ReceiveMessageResponse
             {
-                Messages =
+                Messages = messages is not [] ? [.. messages] :
                 [
                     new Message { MessageId = "1", Body = "gone", ReceiptHandle = "ok" },
                     new Message { MessageId = "2", Body = "stuck", ReceiptHandle = "bad" },

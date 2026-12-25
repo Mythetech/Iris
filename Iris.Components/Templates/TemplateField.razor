@@ -4,6 +4,7 @@
 @switch (Field.Kind)
 {
     case TypeKind.Complex:
+    case TypeKind.Dictionary:
         <TemplateObjectSection Field="@Field" OnFieldChanged="OnFieldChanged" />
         break;
 
@@ -54,17 +55,25 @@
             </MudStack>
             @if (!Field.HasExpression)
             {
-                @if (Field.TypeName == "bool")
+                @if (Field.IsBoolean)
                 {
                     <MudCheckBox T="bool"
                                  Value="@((bool)(Field.Value ?? false))"
                                  ValueChanged="OnBoolChanged"
                                  Dense="true" />
                 }
-                else if (IsNumeric(Field.TypeName))
+                else if (Field.IsNumeric && Field.Value is double or float)
                 {
-                    <MudNumericField T="double"
-                                     Value="@ToDouble(Field.Value)"
+                    @* Only a loaded value outside decimal's range is still a double. *@
+                    <MudNumericField T="double?"
+                                     Value="@Convert.ToDouble(Field.Value)"
+                                     ValueChanged="OnDoubleChanged"
+                                     Margin="Margin.Dense" />
+                }
+                else if (Field.IsNumeric)
+                {
+                    <MudNumericField T="decimal?"
+                                     Value="@ToDecimal(Field.Value)"
                                      ValueChanged="OnNumericChanged"
                                      Margin="Margin.Dense" />
                 }
@@ -83,14 +92,6 @@
 @code {
     [Parameter, EditorRequired] public TemplateFieldModel Field { get; set; } = default!;
     [Parameter] public EventCallback OnFieldChanged { get; set; }
-
-    private static readonly HashSet<string> NumericTypes = new(StringComparer.Ordinal)
-    {
-        "int", "long", "decimal", "double", "float",
-        "Int32", "Int64", "Decimal", "Double", "Single"
-    };
-
-    private static bool IsNumeric(string typeName) => NumericTypes.Contains(typeName);
 
     private async Task SetExpression(string expression)
     {
@@ -111,7 +112,13 @@
         await NotifyChanged();
     }
 
-    private async Task OnNumericChanged(double value)
+    private async Task OnNumericChanged(decimal? value)
+    {
+        Field.Value = value;
+        await NotifyChanged();
+    }
+
+    private async Task OnDoubleChanged(double? value)
     {
         Field.Value = value;
         await NotifyChanged();
@@ -134,14 +141,12 @@
         await OnFieldChanged.InvokeAsync();
     }
 
-    private static double ToDouble(object? value) => value switch
+    private static decimal? ToDecimal(object? value) => value switch
     {
-        double d   => d,
-        float f    => (double)f,
-        decimal m  => (double)m,
-        int i      => (double)i,
-        long l     => (double)l,
-        string s when double.TryParse(s, out var parsed) => parsed,
-        _ => 0d
+        decimal m => m,
+        int i     => i,
+        long l    => l,
+        string s when decimal.TryParse(s, out var parsed) => parsed,
+        _ => null
     };
 }

@@ -75,6 +75,15 @@ public class RecentHistoryTabListTests : IrisTestContext
             .Which.Severity.Should().Be(Severity.Error);
     }
 
+    [Fact(DisplayName = "A Re-Send that works says so")]
+    public async Task Successful_resend_is_reported()
+    {
+        await ResendAsync();
+
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.Should().ContainSingle()
+            .Which.Severity.Should().Be(Severity.Success);
+    }
+
     [Fact(DisplayName = "Re-Send leaves the type open for history recorded without one")]
     public async Task Resend_of_an_older_record_does_not_guess()
     {

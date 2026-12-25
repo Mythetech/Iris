@@ -186,6 +186,38 @@ namespace Iris.Integration.Tests.Brokers
             var peeked = await queueClient.PeekMessageAsync(TestContext.Current.CancellationToken);
             peeked.Value.Body.ToString().Should().Be("{\"Red\":1}");
         }
+
+        [Fact(DisplayName = "A queue holding plain text and base64 messages is read whole")]
+        public async Task Reads_both_encodings()
+        {
+            const string queue = "iris-aqs-encodings";
+            await CreateAndSeedAsync(queue, 0);
+            await new QueueClient(ConnectionString, queue).SendMessageAsync("plain {text}", TestContext.Current.CancellationToken);
+            var connection = await new AzureConnector(new LoggerFactory()).ConnectAsync(
+                new ConnectionData { ConnectionString = ConnectionString }, TestContext.Current.CancellationToken);
+            await connection!.SendAsync(Endpoint(queue), MessageRequest.Create(queue, "{\"id\":1}", generateIrisHeaders: false));
+
+            var peeked = await ((IMessagePeeker)connection).PeekAsync(Endpoint(queue), 10, TestContext.Current.CancellationToken);
+            var received = await ((IMessageReceiver)connection).ReceiveAsync(Endpoint(queue), 10, TestContext.Current.CancellationToken);
+
+            peeked.Select(m => m.Body).Should().BeEquivalentTo("plain {text}", "{\"id\":1}");
+            received.Select(m => m.Body).Should().BeEquivalentTo("plain {text}", "{\"id\":1}");
+        }
+
+        [Fact(DisplayName = "A connection made in Iris still sends base64")]
+        public async Task Sends_base64()
+        {
+            const string queue = "iris-aqs-send-encoding";
+            await CreateAndSeedAsync(queue, 0);
+            var connection = await new AzureConnector(new LoggerFactory()).ConnectAsync(
+                new ConnectionData { ConnectionString = ConnectionString }, TestContext.Current.CancellationToken);
+
+            await connection!.SendAsync(Endpoint(queue), MessageRequest.Create(queue, "{\"name\":\"é\"}", generateIrisHeaders: false));
+
+            var consumer = new QueueClient(ConnectionString, queue, new QueueClientOptions { MessageEncoding = QueueMessageEncoding.Base64 });
+            var message = await consumer.PeekMessageAsync(TestContext.Current.CancellationToken);
+            message.Value.Body.ToString().Should().Be("{\"name\":\"é\"}");
+        }
     }
 }
 

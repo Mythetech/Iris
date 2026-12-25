@@ -275,6 +275,11 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             properties,
             assemblyName);
 
+        if (message.TransportProperties is not null)
+            request.TransportProperties = TransportProperties.FromDictionary(message.TransportProperties);
+        if (message.HeaderTypes is not null)
+            request.RestoreHeaderTypes(message.HeaderTypes);
+
         if (!string.IsNullOrWhiteSpace(request.Framework))
         {
             var framework = _frameworks.GetFramework(request.Framework);
@@ -292,6 +297,10 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             catch (ArgumentException ex)
             {
                 return new Failure<bool>(ex.Message);
+            }
+            catch (JsonException)
+            {
+                return new Failure<bool>("The message is not valid JSON.");
             }
 
             FrameworkCompatibility.RemoveDropped(request, compatibility);
@@ -330,6 +339,8 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             EndpointType = endpointType,
             Headers = request.Headers,
             Properties = request.Properties,
+            TransportProperties = request.TransportProperties.ToDictionary(),
+            HeaderTypes = request.TypedHeaders(),
         };
 
         await _bus.PublishAsync(evt);
@@ -371,13 +382,26 @@ public class LocalConnectionManager : IBrokerService, IMessageService
 
         try
         {
-            return new Success<string?>(
-                await locator.FindDeadLetterQueueAsync(QueueAt(connection, endpointName), cancellationToken));
+            return await locator.FindDeadLetterQueueAsync(QueueAt(connection, endpointName), cancellationToken) is { } name
+                ? new Success<string?>(name)
+                : new Failure<string?>($"No dead-letter queue is set up for {endpointName}.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new Failure<string?>($"dead-letter lookup failed: {ex.Message}");
         }
+    }
+
+    // A queue with no dead-lettering reads as empty, which would say it has no failed messages.
+    private async Task<Result<IReadOnlyList<ReceivedMessageDto>>> ExplainNothingReadAsync(
+        Result<IReadOnlyList<ReceivedMessageDto>> result, string address, string endpointName, CancellationToken cancellationToken)
+    {
+        if (result.Error || result.Value.Count > 0)
+            return result;
+
+        var queue = await GetDeadLetterQueueNameAsync(address, endpointName, cancellationToken);
+
+        return queue.Error ? new Failure<IReadOnlyList<ReceivedMessageDto>>(queue.Message) : result;
     }
 
     private static Iris.Brokers.EndpointDetails QueueAt(IConnection connection, string name) => new()
@@ -402,19 +426,19 @@ public class LocalConnectionManager : IBrokerService, IMessageService
             "receive",
             (receiver, ep, c, ct) => receiver.ReceiveAsync(ep, Math.Min(c, receiver.MaxReceiveBatchSize), ct));
 
-    public Task<Result<IReadOnlyList<ReceivedMessageDto>>> PeekDeadLetterMessagesAsync(
+    public async Task<Result<IReadOnlyList<ReceivedMessageDto>>> PeekDeadLetterMessagesAsync(
         string address, string endpointName, int count, CancellationToken cancellationToken = default)
-        => ReadAsync<IDeadLetterPeeker>(
+        => await ExplainNothingReadAsync(await ReadAsync<IDeadLetterPeeker>(
             address, endpointName, count, cancellationToken,
             "dead-letter peek",
-            (peeker, ep, c, ct) => peeker.PeekDeadLetterAsync(ep, c, ct));
+            (peeker, ep, c, ct) => peeker.PeekDeadLetterAsync(ep, c, ct)), address, endpointName, cancellationToken);
 
-    public Task<Result<IReadOnlyList<ReceivedMessageDto>>> ReceiveDeadLetterMessagesAsync(
+    public async Task<Result<IReadOnlyList<ReceivedMessageDto>>> ReceiveDeadLetterMessagesAsync(
         string address, string endpointName, int count, CancellationToken cancellationToken = default)
-        => ReadAsync<IDeadLetterReceiver>(
+        => await ExplainNothingReadAsync(await ReadAsync<IDeadLetterReceiver>(
             address, endpointName, count, cancellationToken,
             "dead-letter receive",
-            (receiver, ep, c, ct) => receiver.ReceiveDeadLetterAsync(ep, c, ct));
+            (receiver, ep, c, ct) => receiver.ReceiveDeadLetterAsync(ep, c, ct)), address, endpointName, cancellationToken);
 
     private async Task<Result<IReadOnlyList<ReceivedMessageDto>>> ReadAsync<TReader>(
         string address,

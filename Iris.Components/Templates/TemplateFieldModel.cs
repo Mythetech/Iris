@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -33,14 +34,106 @@ public partial class TemplateFieldModel
     /// <summary>Child fields for nested complex objects.</summary>
     public List<TemplateFieldModel>? Children { get; set; }
 
-    /// <summary>Array items for complex collections; each item is a list of fields.</summary>
-    public List<List<TemplateFieldModel>>? Items { get; set; }
+    /// <summary>Array items, one unnamed field per element.</summary>
+    public List<TemplateFieldModel>? Items { get; set; }
 
-    /// <summary>Array items for primitive collections such as <c>List&lt;string&gt;</c>.</summary>
-    public List<string>? PrimitiveItems { get; set; }
+    /// <summary>The shape a new array item starts from; null when nothing says what the items are.</summary>
+    public TemplateFieldModel? ItemShape { get; set; }
+
+    // The JSON this value was loaded from, written back untouched while the value is unedited.
+    private JsonNode? _source;
+    private object? _sourceValue;
 
     /// <summary>True when <see cref="Expression"/> is set (non-null, non-empty).</summary>
     public bool HasExpression => !string.IsNullOrEmpty(Expression);
+
+    public bool IsBoolean => TypeName == "bool";
+
+    public bool IsNumeric => NumericTypes.Contains(TypeName);
+
+    /// <summary>True when every array item is a single value, so the items can be shown as chips.</summary>
+    public bool IsPrimitiveCollection =>
+        ItemShape is { Kind: TypeKind.Primitive } && (Items?.All(i => i.Kind == TypeKind.Primitive) ?? true);
+
+    /// <summary>The value as the JSON would show it, without the quotes around text.</summary>
+    public string DisplayText =>
+        HasExpression ? $"{{{{{Expression}}}}}"
+        : Value is string text ? text
+        : BuildJsonValue(this)?.ToJsonString() ?? "null";
+
+    private static readonly HashSet<string> NumericTypes =
+    [
+        "number", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal"
+    ];
+
+    /// <summary>The type mapper reports .NET names (<c>Int32</c>); the editor works in C# ones (<c>int</c>).</summary>
+    private static string NormalizeTypeName(string typeName) => typeName switch
+    {
+        "String" => "string",
+        "Char" => "char",
+        "Boolean" => "bool",
+        "Byte" => "byte",
+        "SByte" => "sbyte",
+        "Int16" => "short",
+        "UInt16" => "ushort",
+        "Int32" => "int",
+        "UInt32" => "uint",
+        "Int64" => "long",
+        "UInt64" => "ulong",
+        "Single" => "float",
+        "Double" => "double",
+        "Decimal" => "decimal",
+        _ => typeName
+    };
+
+    // ── Array items ───────────────────────────────────────────────────────────
+
+    /// <summary>Adds an empty item with the shape of the array's other items.</summary>
+    public void AddItem()
+    {
+        Items ??= [];
+        Items.Add(ItemShape?.CloneShape() ?? new TemplateFieldModel { Kind = TypeKind.Complex, Children = [] });
+    }
+
+    /// <summary>Adds a value typed as text. False, adding nothing, when it isn't a value of the array's type.</summary>
+    public bool TryAddItem(string text)
+    {
+        var item = ItemShape?.CloneShape() ?? new TemplateFieldModel();
+
+        if (item.IsNumeric)
+        {
+            if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                return false;
+            item.Value = number;
+        }
+        else if (item.IsBoolean)
+        {
+            if (!bool.TryParse(text, out var flag))
+                return false;
+            item.Value = flag;
+        }
+        else
+        {
+            item.Value = text;
+        }
+
+        Items ??= [];
+        Items.Add(item);
+        return true;
+    }
+
+    /// <summary>The same field with its values removed.</summary>
+    private TemplateFieldModel CloneShape() => new()
+    {
+        Name = Name,
+        TypeName = TypeName,
+        Kind = Kind,
+        Value = Kind == TypeKind.Enum ? EnumValues?.FirstOrDefault() : IsBoolean ? false : null,
+        EnumValues = EnumValues is not null ? [.. EnumValues] : null,
+        GenericArguments = GenericArguments is not null ? [.. GenericArguments] : null,
+        Children = Children?.Select(c => c.CloneShape()).ToList(),
+        ItemShape = ItemShape?.CloneShape()
+    };
 
     // ── FromPropertyData ──────────────────────────────────────────────────────
 
@@ -53,7 +146,7 @@ public partial class TemplateFieldModel
         var model = new TemplateFieldModel
         {
             Name = prop.Name,
-            TypeName = prop.TypeName,
+            TypeName = NormalizeTypeName(prop.TypeName),
             Kind = prop.Kind,
             EnumValues = prop.EnumValues is { Count: > 0 } ? [.. prop.EnumValues] : null,
             GenericArguments = prop.GenericArguments is { Count: > 0 } ? [.. prop.GenericArguments] : null,
@@ -61,17 +154,28 @@ public partial class TemplateFieldModel
 
         switch (prop.Kind)
         {
+            case TypeKind.Primitive when model.IsBoolean && !prop.IsNullable:
+                model.Value = false;
+                break;
+
             case TypeKind.Enum:
                 model.Value = prop.EnumValues?.FirstOrDefault();
                 break;
 
-            case TypeKind.Complex when prop.Children is { Count: > 0 }:
-                model.Children = prop.Children.Select(FromPropertyData).ToList();
+            case TypeKind.Complex:
+                model.Children = prop.Children?.Select(FromPropertyData).ToList();
                 break;
 
-            case TypeKind.Collection when prop.Children is { Count: > 0 }:
-                // Propagate child schema but leave Items/PrimitiveItems empty (no data yet)
-                model.Children = prop.Children.Select(FromPropertyData).ToList();
+            case TypeKind.Collection when prop.Children is [var element]:
+                // The mapper describes the items with one placeholder child, which is not a real property.
+                model.ItemShape = FromPropertyData(element);
+                model.ItemShape.Name = "";
+                if (element.Kind == TypeKind.Complex)
+                    model.ItemShape.Children ??= [];
+                break;
+
+            case TypeKind.Dictionary:
+                model.Children = [];
                 break;
         }
 
@@ -107,35 +211,24 @@ public partial class TemplateFieldModel
 
         return field.Kind switch
         {
-            TypeKind.Complex when field.Children is { Count: > 0 }
+            TypeKind.Complex or TypeKind.Dictionary when field.Children is not null
                 => BuildJsonObject(field.Children),
 
-            TypeKind.Collection when field.PrimitiveItems is { Count: > 0 }
-                => BuildPrimitiveArray(field.PrimitiveItems),
-
-            TypeKind.Collection when field.Items is { Count: > 0 }
-                => BuildComplexArray(field.Items),
-
             TypeKind.Collection
-                => new JsonArray(),
+                => BuildArray(field.Items ?? []),
+
+            _ when field._source is not null && Equals(field.Value, field._sourceValue)
+                => field._source.DeepClone(),
 
             _ => BuildPrimitiveJsonValue(field.Value)
         };
     }
 
-    private static JsonArray BuildPrimitiveArray(List<string> items)
+    private static JsonArray BuildArray(List<TemplateFieldModel> items)
     {
         var arr = new JsonArray();
         foreach (var item in items)
-            arr.Add(JsonValue.Create(item));
-        return arr;
-    }
-
-    private static JsonArray BuildComplexArray(List<List<TemplateFieldModel>> items)
-    {
-        var arr = new JsonArray();
-        foreach (var itemFields in items)
-            arr.Add(BuildJsonObject(itemFields));
+            arr.Add(BuildJsonValue(item));
         return arr;
     }
 
@@ -162,15 +255,33 @@ public partial class TemplateFieldModel
     /// <summary>
     /// Deserializes a JSON object string back to a list of <see cref="TemplateFieldModel"/>.
     /// Strings matching <c>{{FunctionName(...)}}</c> are detected and their <see cref="Expression"/> is set.
+    /// Returns an empty list for JSON that is not an object; see <see cref="TryFromJson"/>.
     /// </summary>
-    public static List<TemplateFieldModel> FromJson(string json)
+    public static List<TemplateFieldModel> FromJson(string json) =>
+        TryFromJson(json, out var fields) ? fields : [];
+
+    /// <summary>
+    /// False when a list of fields can't stand in for the JSON: it isn't valid, isn't an object,
+    /// repeats a property name, or holds text .NET can't read.
+    /// </summary>
+    public static bool TryFromJson(string json, out List<TemplateFieldModel> fields)
     {
-        var node = JsonNode.Parse(json);
+        fields = [];
 
-        if (node is not JsonObject root)
-            return [];
+        try
+        {
+            if (JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject root)
+                return false;
 
-        return ParseJsonObject(root);
+            fields = ParseJsonObject(root);
+            return true;
+        }
+        // The second is text holding half of a surrogate pair.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            fields = [];
+            return false;
+        }
     }
 
     private static List<TemplateFieldModel> ParseJsonObject(JsonObject obj)
@@ -235,24 +346,10 @@ public partial class TemplateFieldModel
         if (arr.Count == 0)
             return model;
 
-        // Determine element type from first element
-        var first = arr[0];
+        model.Items = arr.Select(item => ParseJsonNode("", item)).ToList();
 
-        if (first is JsonObject)
-        {
-            // Complex collection
-            model.Items = arr
-                .OfType<JsonObject>()
-                .Select(ParseJsonObject)
-                .ToList();
-        }
-        else
-        {
-            // Primitive collection: collect as strings
-            model.PrimitiveItems = arr
-                .Select(item => item?.GetValue<object>()?.ToString() ?? "")
-                .ToList();
-        }
+        var known = arr.ToList().FindIndex(item => item is not null);
+        model.ItemShape = model.Items[Math.Max(known, 0)].CloneShape();
 
         return model;
     }
@@ -282,27 +379,19 @@ public partial class TemplateFieldModel
             return model;
         }
 
-        // Non-string primitives
         if (jsonValue.TryGetValue<bool>(out var boolVal))
         {
+            model.TypeName = "bool";
             model.Value = boolVal;
-        }
-        else if (jsonValue.TryGetValue<long>(out var longVal))
-        {
-            model.Value = longVal;
-        }
-        else if (jsonValue.TryGetValue<double>(out var doubleVal))
-        {
-            model.Value = doubleVal;
-        }
-        else if (jsonValue.TryGetValue<decimal>(out var decVal))
-        {
-            model.Value = decVal;
         }
         else
         {
-            model.Value = jsonValue.GetValue<object>();
+            model.TypeName = "number";
+            model.Value = jsonValue.TryGetValue<decimal>(out var decVal) ? decVal : jsonValue.GetValue<double>();
         }
+
+        model._source = jsonValue;
+        model._sourceValue = model.Value;
 
         return model;
     }

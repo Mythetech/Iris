@@ -30,17 +30,25 @@
 
         <MudButton Variant="Variant.Outlined"
                    StartIcon="@IrisIcons.Add"
-                   OnClick="AddField">
+                   OnClick="AddField"
+                   Disabled="@(_unreadableJson is not null)">
             Add Field
         </MudButton>
 
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
                    OnClick="Save"
-                   Disabled="@(_fields.Count == 0)">
+                   Disabled="@(_fields.Count == 0 && _unreadableJson is null)">
             Save
         </MudButton>
     </MudToolBar>
+
+    @if (_unreadableJson is not null)
+    {
+        <MudAlert Severity="Severity.Warning">
+            This template can't be shown as fields. Its JSON is kept as it is, and you can still rename it.
+        </MudAlert>
+    }
 
     @if (_importedType != null)
     {
@@ -88,21 +96,48 @@
     private string _jsonPreview = "{\n\n}";
     private TypeData? _importedType;
     private Iris.Contracts.Templates.Models.Template? _existingTemplate;
+    private string? _unreadableJson;
+    private bool _initialized;
+    private string? _loadedIdParam;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        if (TemplateIdParam is not null && TemplateIdParam != "new" && Guid.TryParse(TemplateIdParam, out var id))
-        {
-            var templates = await TemplatesState.GetTemplatesAsync();
-            _existingTemplate = templates.FirstOrDefault(t => t.TemplateId == id);
+        var idParam = TemplateIdParam;
+        if (_initialized && idParam == _loadedIdParam)
+            return;
 
-            if (_existingTemplate != null)
-            {
-                _templateName = _existingTemplate.Name;
-                _fields = TemplateFieldModel.FromJson(_existingTemplate.Json);
-                UpdateJsonPreview();
-            }
+        _initialized = true;
+        _loadedIdParam = idParam;
+        Reset();
+
+        if (!Guid.TryParse(idParam, out var id))
+            return;
+
+        var templates = await TemplatesState.GetTemplatesAsync();
+
+        // The page may have moved to another template while this one loaded.
+        if (idParam != _loadedIdParam)
+            return;
+
+        _existingTemplate = templates.FirstOrDefault(t => t.TemplateId == id);
+
+        if (_existingTemplate != null)
+        {
+            _templateName = _existingTemplate.Name;
+            if (!TemplateFieldModel.TryFromJson(_existingTemplate.Json, out _fields))
+                _unreadableJson = _existingTemplate.Json;
+            UpdateJsonPreview();
         }
+    }
+
+    private void Reset()
+    {
+        _existingTemplate = null;
+        _importedType = null;
+        _templateName = "Untitled";
+        _unreadableJson = null;
+        _fields = [];
+        _jsonPreview = "{\n\n}";
     }
 
     private async Task ImportType()
@@ -113,6 +148,7 @@
         if (result is { Canceled: false, Data: PickedType picked })
         {
             _importedType = picked.Type;
+            _unreadableJson = null;
             _fields = picked.Type.Properties?.Select(TemplateFieldModel.FromPropertyData).ToList() ?? [];
             if (_templateName is null or "Untitled") _templateName = picked.Type.Name;
             UpdateJsonPreview();
@@ -138,7 +174,8 @@
 
     private void UpdateJsonPreview()
     {
-        _jsonPreview = _fields.Count > 0 ? TemplateFieldModel.ToJson(_fields) : "{\n\n}";
+        _jsonPreview = _unreadableJson is not null ? _unreadableJson
+            : _fields.Count > 0 ? TemplateFieldModel.ToJson(_fields) : "{\n\n}";
         StateHasChanged();
     }
 
@@ -149,7 +186,7 @@
 
     private async Task Save()
     {
-        var json = TemplateFieldModel.ToJson(_fields);
+        var json = _unreadableJson ?? TemplateFieldModel.ToJson(_fields);
         if (_existingTemplate != null)
         {
             _existingTemplate.Name = _templateName;

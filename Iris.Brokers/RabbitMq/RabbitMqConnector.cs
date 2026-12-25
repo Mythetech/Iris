@@ -1,4 +1,6 @@
 using System;
+using System.Net;
+using System.Net.Http;
 using EasyNetQ.Management.Client;
 using Iris.Brokers.Exceptions;
 using Iris.Brokers.Models;
@@ -43,8 +45,27 @@ namespace Iris.Brokers.RabbitMQ
                 throw new InvalidConnectionException("Connection string or uri required");
             }
             
-            return new ManagementClient(EndpointOf(data), data.Username ?? "", data.Password ?? "");
+            var address = string.IsNullOrWhiteSpace(data.ConnectionString) ? data.Uri : data.ConnectionString;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out var endpoint)
+                || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new InvalidConnectionException(
+                    "Enter the address of the RabbitMQ management API, for example http://localhost:15672.");
+            }
+
+            return new ManagementClient(endpoint, data.Username ?? "", data.Password ?? "");
         }
+
+        private static string DescribeFailure(Exception exception, string vhost) => exception switch
+        {
+            UnexpectedHttpStatusCodeException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } =>
+                "RabbitMQ refused the login. Check the user name and password, and that the user may use the management API.",
+            UnexpectedHttpStatusCodeException { StatusCode: HttpStatusCode.NotFound } =>
+                $"The virtual host '{vhost}' was not found. Check its name, and that the address is RabbitMQ's management API.",
+            HttpRequestException or OperationCanceledException =>
+                "Could not reach RabbitMQ. Check the address, and that the broker and its management plugin are running.",
+            _ => "RabbitMQ gave an unexpected answer. Check that the address is its management API.",
+        };
 
 
         public Task<IConnection?> ConnectAsync(ConnectionData data, bool discoverEndpoints = true)
@@ -75,7 +96,14 @@ namespace Iris.Brokers.RabbitMQ
             if (discoverEndpoints && connection != null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await connection.GetEndpointsAsync();
+                try
+                {
+                    await connection.GetEndpointsAsync();
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidConnectionException(DescribeFailure(ex, vhost), ex);
+                }
             }
 
             return connection;

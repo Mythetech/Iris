@@ -1,10 +1,12 @@
 using FluentAssertions;
+using Iris.Brokers.Extensions;
 using Iris.Brokers.Frameworks;
 using Iris.Brokers.Models;
 using Iris.Contracts.Messaging.Events;
 using Iris.Contracts.Messaging.Frameworks;
 using Iris.Contracts.Messaging.Models;
 using Iris.Contracts.Results;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Iris.Desktop.Test.Brokers;
 
@@ -356,5 +358,26 @@ public class SendPipelineTests
         await harness.Manager.SendMessageAsync(message);
 
         properties.Should().BeEquivalentTo(new Dictionary<string, string> { ["region"] = "eu" });
+    }
+
+    [Theory(DisplayName = "A body the framework cannot read as JSON fails with the reason, and sends nothing")]
+    [InlineData("MassTransit")]
+    [InlineData("NServiceBus")]
+    public async Task Invalid_json_fails(string name)
+    {
+        var services = new ServiceCollection();
+        services.AddFrameworkProvider();
+        await using var provider = services.BuildServiceProvider();
+        using var harness = new ConnectionManagerHarness(provider.GetRequiredService<IFrameworkProvider>());
+        var connection = harness.AtItsAddress(new HeaderCarryingConnection());
+
+        var message = AMessage(connection.Address);
+        message.Framework = name;
+        message.Data = "{ not json";
+
+        var result = await harness.Manager.SendMessageAsync(message);
+
+        result.Should().BeOfType<Failure<bool>>().Which.Message.Should().Be("The message is not valid JSON.");
+        connection.Sent.Should().BeNull();
     }
 }

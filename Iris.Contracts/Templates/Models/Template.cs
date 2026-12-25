@@ -9,10 +9,20 @@ namespace Iris.Contracts.Templates.Models
 
         public string Name { get; set; } = "";
 
-        public string Json { get; set; } =
+        private string _json =
         @"{
 
         }";
+
+        public string Json
+        {
+            get => _json;
+            set
+            {
+                _json = value;
+                _formattedJson = null;
+            }
+        }
 
         public int Version { get; set; }
 

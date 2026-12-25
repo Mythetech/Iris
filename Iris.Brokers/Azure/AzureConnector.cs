@@ -83,10 +83,7 @@ namespace Iris.Brokers.Azure
 
         private async Task<IConnection?> ConnectToAzureQueueStorageAsync(string connectionString, CancellationToken cancellationToken, bool discoverEndpoints = true)
         {
-            var serviceClient = new QueueServiceClient(connectionString, new QueueClientOptions()
-            {
-                MessageEncoding = QueueMessageEncoding.Base64
-            });
+            var serviceClient = new QueueServiceClient(connectionString);
 
             var connection = new AzureQueueStorageConnection(new ConnectionMetadata()
             {
@@ -94,7 +91,8 @@ namespace Iris.Brokers.Azure
                 Address = serviceClient.Uri.GetLeftPart(UriPartial.Authority)
             },
             serviceClient,
-            _loggerFactory.CreateLogger<AzureQueueStorageConnection>()
+            _loggerFactory.CreateLogger<AzureQueueStorageConnection>(),
+            QueueMessageEncoding.Base64
             );
 
             if (discoverEndpoints && connection != null)

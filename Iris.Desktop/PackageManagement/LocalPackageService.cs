@@ -27,7 +27,20 @@ public class LocalPackageService : IPackageService, IDisposable
 
     public List<Type> GetLoadedTypes()
     {
-        return _assemblies.SelectMany(la => la.Assembly.GetTypes()).ToList();
+        return _assemblies.SelectMany(la => TypesOf(la.Assembly)).ToList();
+    }
+
+    // Uploading checks only the public types, so an internal one may still miss a dependency.
+    private static IEnumerable<Type> TypesOf(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            return ex.Types.OfType<Type>();
+        }
     }
 
     public Task<List<AssemblyData>> GetLoadedAssembliesAsync()

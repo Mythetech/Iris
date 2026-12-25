@@ -179,8 +179,7 @@ namespace Iris.Brokers.Amazon
                 foreach (var kvp in m.MessageAttributes)
                 {
                     properties[kvp.Key] = kvp.Value.StringValue
-                        ?? kvp.Value.BinaryValue?.ToString()
-                        ?? string.Empty;
+                        ?? (kvp.Value.BinaryValue is { } binary ? Convert.ToBase64String(binary.ToArray()) : string.Empty);
                 }
             }
 

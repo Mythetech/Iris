@@ -12,11 +12,11 @@
         <MudStack Row="true" Class="mud-width-full" Spacing="2">
             <MudText Color="Color.Default">@Key</MudText>
             @*<MudText Color="@(Nested ? (_expanded ? Color.Primary : Color.Secondary) : Color.Default)">@Key</MudText>*@
-            @if (Value.Equals("null"))
+            @if (IsNull)
             {
                 <MudChip T="string" Class="m-0" Size="MudBlazor.Size.Small" Variant="Variant.Text" Color="@Color.Warning">Null</MudChip>
             }
-            else if (Nested || Value?.Split(" ")?.Length > 1 && (Value.Split(" ")[0].Equals("object", StringComparison.OrdinalIgnoreCase) || Value.Split(" ")[0].Equals("array", StringComparison.OrdinalIgnoreCase)))
+            else if (Nested)
             {
                 <MudText Typo="Typo.subtitle2" Class="mud-info-text">@(Value.Split(" ")[0])</MudText>
                 <MudChip T="string" Class="m-0" Size="MudBlazor.Size.Small" Variant="Variant.Text" Color="@(decimal.TryParse(Value.Split(" ")[1], out var d) ? Color.Tertiary : Color.Warning)">@(Value.Split(" ")?[1])</MudChip>
@@ -40,8 +40,13 @@
     [Parameter]
     public string Value { get; set; } = "";
 
+    /// <summary>True for an object or array, whose <see cref="Value"/> is its kind and size.</summary>
     [Parameter]
     public bool Nested { get; set; } = false;
+
+    /// <summary>True for a JSON null, as opposed to the text "null".</summary>
+    [Parameter]
+    public bool IsNull { get; set; }
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; } = default!;

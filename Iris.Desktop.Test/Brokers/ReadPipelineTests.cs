@@ -1,7 +1,9 @@
 using FluentAssertions;
+using Iris.Brokers;
 using Iris.Brokers.Models;
 using Iris.Contracts.Messaging.Models;
 using Iris.Contracts.Results;
+using EndpointDetails = Iris.Brokers.EndpointDetails;
 using ReadSource = Iris.Contracts.Messaging.Models.ReadSource;
 
 namespace Iris.Desktop.Test.Brokers;
@@ -335,5 +337,47 @@ public class ReadPipelineTests
         // Null and an all-false record mean different things to the caller: one is "not
         // connected", the other is "connected to a broker that cannot read".
         capabilities.Should().BeNull();
+    }
+
+    private sealed class LocatingConnection(string? deadLetterQueue)
+        : RecordingConnection("RabbitMq"), IDeadLetterPeeker, IDeadLetterReceiver, IDeadLetterLocator
+    {
+        public Task<IReadOnlyList<ReceivedMessage>> PeekDeadLetterAsync(EndpointDetails endpoint, int count, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<ReceivedMessage>>([]);
+
+        public Task<IReadOnlyList<ReceivedMessage>> ReceiveDeadLetterAsync(EndpointDetails endpoint, int count, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<ReceivedMessage>>([]);
+
+        public Task<string?> FindDeadLetterQueueAsync(EndpointDetails endpoint, CancellationToken cancellationToken = default)
+            => Task.FromResult(deadLetterQueue);
+    }
+
+    [Theory(DisplayName = "A queue without dead-lettering is reported, not shown as having no dead letters")]
+    [InlineData(Operation.PeekDeadLetter)]
+    [InlineData(Operation.ReceiveDeadLetter)]
+    public async Task Missing_dead_letter_setup_is_reported(Operation operation)
+    {
+        using var harness = new ConnectionManagerHarness();
+        var connection = harness.AtItsAddress(new LocatingConnection(null));
+
+        var result = await Invoke(harness, operation, connection.Address, TestContext.Current.CancellationToken);
+        var name = await harness.Manager.GetDeadLetterQueueNameAsync(connection.Address, Endpoint, TestContext.Current.CancellationToken);
+
+        result.Error.Should().BeTrue();
+        result.Message.Should().Contain("No dead-letter queue is set up").And.Contain(Endpoint);
+        name.Error.Should().BeTrue("a receive has nothing to read, so there is nothing to confirm");
+    }
+
+    [Theory(DisplayName = "An empty dead-letter queue is just empty")]
+    [InlineData(Operation.PeekDeadLetter)]
+    [InlineData(Operation.ReceiveDeadLetter)]
+    public async Task Empty_dead_letter_queue_is_not_an_error(Operation operation)
+    {
+        using var harness = new ConnectionManagerHarness();
+        var connection = harness.AtItsAddress(new LocatingConnection("orders.dlq"));
+
+        var result = await Invoke(harness, operation, connection.Address, TestContext.Current.CancellationToken);
+
+        result.Error.Should().BeFalse();
     }
 }

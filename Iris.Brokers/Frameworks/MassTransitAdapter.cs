@@ -55,12 +55,25 @@ namespace Iris.Brokers.Frameworks
 
             string json = request.Json;
             string messageType = request.MessageFullyQualifiedName ?? request.MessageType;
+            bool isEndpointName = messageType == request.MessageType
+                && string.IsNullOrWhiteSpace(request.Properties.GetValueOrDefault(FrameworkInputs.TypeName));
 
             var envelope = new IrisMessageEnvelope(
                 JsonSerializer.Deserialize<dynamic>(json ?? "") ?? "",
-                ToMessageUrn(messageType!));
+                ToMessageUrn(isEndpointName ? RestoreNestedType(messageType) : messageType));
 
             return JsonSerializer.Serialize(envelope);
+        }
+
+        // An exchange or topic spells a nested type Outer-Inner, a message urn Outer+Inner.
+        private static string RestoreNestedType(string endpointName)
+        {
+            var separator = endpointName.LastIndexOfAny([':', '/']);
+
+            // Without a namespace it is an ordinary queue name, and "--" marks a generic type.
+            return separator < 0 || endpointName.Contains("--", StringComparison.Ordinal)
+                ? endpointName
+                : string.Concat(endpointName.AsSpan(0, separator), endpointName[separator..].Replace('-', '+'));
         }
 
         /// <summary>

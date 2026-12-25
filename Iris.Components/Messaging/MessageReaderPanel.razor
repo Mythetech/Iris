@@ -63,24 +63,10 @@
                             }
                         </Tab>
                         <Tab Name="Headers">
-                            @if (msg.Headers.Count == 0)
-                            {
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">No headers.</MudText>
-                            }
-                            else
-                            {
-                                <MudSimpleTable Dense="true">
-                                    <thead>
-                                        <tr><th>Key</th><th>Value</th></tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var kvp in msg.Headers)
-                                        {
-                                            <tr><td>@kvp.Key</td><td>@kvp.Value</td></tr>
-                                        }
-                                    </tbody>
-                                </MudSimpleTable>
-                            }
+                            @ValueTable(msg.Headers, "No headers.")
+                        </Tab>
+                        <Tab Name="Properties">
+                            @ValueTable(PropertiesOf(msg), "No properties.")
                         </Tab>
                     </SimpleTabs>
                 </MudExpansionPanel>
@@ -237,6 +223,37 @@
             Snackbar.Add(failure.Message, Severity.Error);
         }
     }
+
+    private static Dictionary<string, string> PropertiesOf(ReceivedMessageDto message)
+    {
+        var properties = new Dictionary<string, string>(message.Properties);
+        if (!string.IsNullOrEmpty(message.CorrelationId))
+            properties.TryAdd("Correlation ID", message.CorrelationId);
+        if (!string.IsNullOrEmpty(message.ContentType))
+            properties.TryAdd("Content type", message.ContentType);
+        return properties;
+    }
+
+    private static RenderFragment ValueTable(Dictionary<string, string> values, string emptyText) => @<text>
+        @if (values.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@emptyText</MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr><th>Key</th><th>Value</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var kvp in values)
+                    {
+                        <tr><td>@kvp.Key</td><td>@kvp.Value</td></tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </text>;
 
     // Nobody would see what a receive returns after this, so it must not remove anything more.
     public void Dispose()

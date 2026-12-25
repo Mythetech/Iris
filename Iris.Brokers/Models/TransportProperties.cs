@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Iris.Brokers.Models;
 
 public enum TransportProperty
@@ -36,6 +38,34 @@ public sealed class TransportProperties
     public DateTimeOffset? Timestamp { get; set; }
 
     public bool? Persistent { get; set; }
+
+    /// <summary>The set properties as text, for storing with the message.</summary>
+    public Dictionary<string, string> ToDictionary()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [nameof(MessageId)] = MessageId,
+            [nameof(CorrelationId)] = CorrelationId,
+            [nameof(ContentType)] = ContentType,
+            [nameof(Type)] = Type,
+            [nameof(Timestamp)] = Timestamp?.ToString("O", CultureInfo.InvariantCulture),
+            [nameof(Persistent)] = Persistent?.ToString(),
+        };
+
+        return values.Where(x => x.Value is not null).ToDictionary(x => x.Key, x => x.Value!);
+    }
+
+    /// <summary>Reads back what <see cref="ToDictionary"/> wrote. A value that can't be read is left unset.</summary>
+    public static TransportProperties FromDictionary(IReadOnlyDictionary<string, string> values) => new()
+    {
+        MessageId = values.GetValueOrDefault(nameof(MessageId)),
+        CorrelationId = values.GetValueOrDefault(nameof(CorrelationId)),
+        ContentType = values.GetValueOrDefault(nameof(ContentType)),
+        Type = values.GetValueOrDefault(nameof(Type)),
+        Timestamp = DateTimeOffset.TryParse(values.GetValueOrDefault(nameof(Timestamp)), CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind, out var timestamp) ? timestamp : null,
+        Persistent = bool.TryParse(values.GetValueOrDefault(nameof(Persistent)), out var persistent) ? persistent : null,
+    };
 
     public bool IsSet(TransportProperty property) => property switch
     {

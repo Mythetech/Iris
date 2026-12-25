@@ -101,6 +101,8 @@ namespace Iris.Brokers.RabbitMQ
         public IReadOnlySet<TransportProperty> SupportedProperties { get; } =
             new HashSet<TransportProperty>(Enum.GetValues<TransportProperty>());
 
+        private const string DefaultExchange = "amq.default";
+
         public async Task SendAsync(EndpointDetails endpoint, MessageRequest message)
         {
             // The management API honours only the standard AMQP basic-property names at the
@@ -126,12 +128,24 @@ namespace Iris.Brokers.RabbitMQ
             if (transport.Persistent is not null) properties["delivery_mode"] = transport.Persistent.Value ? 2 : 1;
 
             var exchange = endpoint?.Type?.Equals("queue", StringComparison.OrdinalIgnoreCase) ?? true
-                ? "amq.default"
+                ? DefaultExchange
                 : endpoint!.Name;
 
-            await _client.PublishAsync(_vhost, exchange,
-                new PublishInfo(endpoint?.Name ?? "/", message.Json, Properties: properties));
+            var routingKey = endpoint?.Name ?? "/";
+            var result = await _client.PublishAsync(_vhost, exchange,
+                new PublishInfo(routingKey, message.Json, Properties: properties));
+
+            // The broker accepts a message no queue is bound for, and drops it.
+            if (!result.Routed && !await DelaysMessagesAsync(exchange))
+                throw new InvalidOperationException(exchange == DefaultExchange
+                    ? $"There is no queue named '{routingKey}'."
+                    : $"No queue on exchange '{exchange}' takes messages with the routing key '{routingKey}', so RabbitMQ dropped it.");
         }
+
+        // The delayed-message plugin reports a message it holds back as unrouted.
+        private async Task<bool> DelaysMessagesAsync(string exchange) =>
+            exchange != DefaultExchange
+            && (await _client.GetExchangeAsync(_vhostRef, exchange)).Type == "x-delayed-message";
 
         // AMQP has no timestamp header type the management API will accept from JSON, so
         // timestamps stay ISO 8601 strings; numbers and booleans become native JSON values.
@@ -202,22 +216,33 @@ namespace Iris.Brokers.RabbitMQ
             var queue = await _client.GetQueueAsync(
                 _vhostRef, sourceQueueName, cancellationToken: cancellationToken);
 
-            if (!queue.Arguments.TryGetValue("x-dead-letter-exchange", out var dlxValue)
-                || dlxValue is null)
-            {
+            var dlxName = DeadLetterSetting(queue, "dead-letter-exchange");
+            if (dlxName is null)
                 return null;
+
+            // An empty name is the default exchange, which delivers to the queue the key names.
+            if (dlxName.Length == 0)
+            {
+                return DeadLetterSetting(queue, "dead-letter-routing-key") is { Length: > 0 } queueName
+                    ? queueName
+                    : throw new InvalidOperationException(
+                        $"Iris cannot tell which queue holds the dead letters of '{sourceQueueName}'. "
+                        + "They go to the default exchange, and no dead-letter routing key names a queue.");
             }
 
-            var dlxName = dlxValue.ToString();
-            if (string.IsNullOrWhiteSpace(dlxName))
-                return null;
-
-            var bindings = (await _client.GetBindingsWithSourceAsync(_vhostRef, dlxName, cancellationToken))
+            var allBindings = await _client.GetBindingsWithSourceAsync(_vhostRef, dlxName, cancellationToken);
+            var bindings = allBindings
                 .Where(b => string.Equals(b.DestinationType, "queue", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             if (bindings.Count == 0)
-                return null;
+            {
+                return allBindings.Count == 0
+                    ? null
+                    : throw new InvalidOperationException(
+                        $"Iris cannot tell which queue holds the dead letters of '{sourceQueueName}'. Its dead-letter exchange "
+                        + $"'{dlxName}' passes them on to: {string.Join(", ", allBindings.Select(b => b.Destination))}.");
+            }
 
             var exchange = await _client.GetExchangeAsync(
                 _vhostRef, dlxName, cancellationToken: cancellationToken);
@@ -247,11 +272,8 @@ namespace Iris.Brokers.RabbitMQ
         private async Task<IReadOnlyCollection<string>?> DeadLetterRoutingKeysAsync(
             Queue queue, CancellationToken cancellationToken)
         {
-            if (queue.Arguments.TryGetValue("x-dead-letter-routing-key", out var key) && key is not null)
-                return [key.ToString() ?? string.Empty];
-
-            if (PolicyRoutingKey(queue) is { } policyKey)
-                return [policyKey];
+            if (DeadLetterSetting(queue, "dead-letter-routing-key") is { } key)
+                return [key];
 
             var bindings = await _client.GetBindingsForQueueAsync(_vhostRef, queue.Name, cancellationToken);
             var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -274,11 +296,17 @@ namespace Iris.Brokers.RabbitMQ
             return keys;
         }
 
-        private static string? PolicyRoutingKey(Queue queue) =>
+        // A queue's own argument wins over a policy. Null when neither sets it.
+        private static string? DeadLetterSetting(Queue queue, string name) =>
+            queue.Arguments.TryGetValue($"x-{name}", out var argument) && argument is not null
+                ? argument.ToString()
+                : PolicySetting(queue, name);
+
+        private static string? PolicySetting(Queue queue, string name) =>
             queue.JsonExtensionData?.TryGetValue("effective_policy_definition", out var policy) == true
             && policy.ValueKind == JsonValueKind.Object
-            && policy.TryGetProperty("dead-letter-routing-key", out var key)
-                ? key.GetString()
+            && policy.TryGetProperty(name, out var value)
+                ? value.GetString()
                 : null;
 
         // Fanout and headers exchanges ignore the binding key, and a topic pattern stands for many.
