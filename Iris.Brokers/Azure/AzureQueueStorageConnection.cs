@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Azure.Storage.Queues;
 using Iris.Brokers.Models;
 using Microsoft.Extensions.Logging;
@@ -15,9 +16,16 @@ namespace Iris.Brokers.Azure
         private readonly QueueServiceClient _queueClient;
         private List<EndpointDetails> _endpoints;
         private ILogger<AzureQueueStorageConnection> _logger;
+        private readonly QueueMessageEncoding _sendEncoding;
 
-        public AzureQueueStorageConnection(ConnectionMetadata metadata, QueueServiceClient queueClient, ILogger<AzureQueueStorageConnection> logger)
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+        /// <param name="queueClient">Must not decode messages itself: it fails a whole read on one it can't decode.</param>
+        public AzureQueueStorageConnection(
+            ConnectionMetadata metadata, QueueServiceClient queueClient, ILogger<AzureQueueStorageConnection> logger,
+            QueueMessageEncoding sendEncoding = QueueMessageEncoding.None)
         {
+            _sendEncoding = sendEncoding;
             _queueClient = queueClient;
             Connector = metadata.Connector;
             _logger = logger;
@@ -53,7 +61,7 @@ namespace Iris.Brokers.Azure
 
             try
             {
-                var response = await sender.SendMessageAsync(message.Json);
+                var response = await sender.SendMessageAsync(Encode(message.Json));
                 _logger.LogInformation("{MessageId} message sent successfully to {Endpoint}", response.Value.MessageId, endpoint.Name);
             }
             catch (Exception ex)
@@ -74,7 +82,7 @@ namespace Iris.Brokers.Azure
 
             return response.Value.Select(m => Map(
                 messageId: m.MessageId,
-                body: m.Body?.ToString() ?? string.Empty,
+                body: Decode(m.Body?.ToString()),
                 insertedOn: m.InsertedOn,
                 expiresOn: m.ExpiresOn,
                 dequeueCount: null,
@@ -99,13 +107,33 @@ namespace Iris.Brokers.Azure
                 response.Value,
                 m => Map(
                     messageId: m.MessageId,
-                    body: m.Body?.ToString() ?? string.Empty,
+                    body: Decode(m.Body?.ToString()),
                     insertedOn: m.InsertedOn,
                     expiresOn: m.ExpiresOn,
                     dequeueCount: (int?)m.DequeueCount,
                     popReceipt: m.PopReceipt),
                 m => queue.DeleteMessageAsync(m.MessageId, m.PopReceipt, CancellationToken.None),
                 cancellationToken);
+        }
+
+        private string Encode(string body) => _sendEncoding == QueueMessageEncoding.Base64
+            ? Convert.ToBase64String(Encoding.UTF8.GetBytes(body))
+            : body;
+
+        // A queue does not say how its messages are encoded, and may hold both kinds.
+        private static string Decode(string? body)
+        {
+            if (string.IsNullOrEmpty(body))
+                return string.Empty;
+
+            try
+            {
+                return StrictUtf8.GetString(Convert.FromBase64String(body));
+            }
+            catch (Exception ex) when (ex is FormatException or DecoderFallbackException)
+            {
+                return body;
+            }
         }
 
         private ReceivedMessage Map(
