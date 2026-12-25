@@ -5,7 +5,10 @@
 @using Iris.Contracts.Assemblies.Models
 @using Iris.Components.PackageManagement
 @using Iris.Contracts.Assemblies
+@using Iris.Components.Shared.Dialogs
 @inherits IrisPageBase
+
+<NavigationLock OnBeforeInternalNavigation="AskBeforeLosingEditsAsync" />
 
 <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="d-flex gap-4 flex-column template-editor-page">
     <MudToolBar Class="darkmorphic gap-2">
@@ -97,6 +100,8 @@
     private TypeData? _importedType;
     private Iris.Contracts.Templates.Models.Template? _existingTemplate;
     private string? _unreadableJson;
+    private string? _savedName;
+    private string? _savedJson;
     private bool _initialized;
     private string? _loadedIdParam;
 
@@ -127,7 +132,37 @@
             if (!TemplateFieldModel.TryFromJson(_existingTemplate.Json, out _fields))
                 _unreadableJson = _existingTemplate.Json;
             UpdateJsonPreview();
+            MarkSaved();
         }
+    }
+
+    private string CurrentJson => _unreadableJson ?? TemplateFieldModel.ToJson(_fields);
+
+    private bool HasUnsavedEdits => _templateName != _savedName || CurrentJson != _savedJson;
+
+    private void MarkSaved() => (_savedName, _savedJson) = (_templateName, CurrentJson);
+
+    private async Task AskBeforeLosingEditsAsync(LocationChangingContext context)
+    {
+        var target = NavigationManager.ToAbsoluteUri(context.TargetLocation);
+        if (!HasUnsavedEdits || target.AbsoluteUri == NavigationManager.Uri)
+            return;
+
+        var dialog = await DialogService.ShowAsync<BasicDialog>(
+            "Unsaved changes",
+            new DialogParameters<BasicDialog>
+            {
+                { x => x.ContentText, "This template has changes you haven't saved. Leave without saving them?" },
+                { x => x.ButtonText, "Discard" },
+                { x => x.Color, Color.Error },
+            },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall });
+
+        // A newer navigation takes over from this one and asks again.
+        await using var superseded = context.CancellationToken.Register(() => dialog.Close());
+
+        if (await dialog.Result is not { Canceled: false, Data: true })
+            context.PreventNavigation();
     }
 
     private void Reset()
@@ -138,6 +173,7 @@
         _unreadableJson = null;
         _fields = [];
         _jsonPreview = "{\n\n}";
+        MarkSaved();
     }
 
     private async Task ImportType()
@@ -187,7 +223,7 @@
 
     private async Task Save()
     {
-        var json = _unreadableJson ?? TemplateFieldModel.ToJson(_fields);
+        var json = CurrentJson;
         if (_existingTemplate != null)
         {
             _existingTemplate.Name = _templateName;
@@ -199,6 +235,7 @@
             _existingTemplate = await TemplatesState.CreateTemplateAsync(
                 new Iris.Contracts.Templates.Models.Template { Name = _templateName, Json = json });
         }
+        MarkSaved();
         NavigationManager.NavigateTo("/Templates");
     }
 
