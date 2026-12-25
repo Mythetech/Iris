@@ -540,5 +540,5 @@ public class TemplateFieldModelTests
     }
 
     private static string Compact(string json) =>
-        System.Text.RegularExpressions.Regex.Replace(json, @"\n\s*|(?<="":) ", "");
+        System.Text.RegularExpressions.Regex.Replace(json, @"\r?\n\s*|(?<="":) ", "");
 }
