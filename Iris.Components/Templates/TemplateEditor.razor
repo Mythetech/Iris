@@ -157,8 +157,9 @@
 
     private async Task AddField()
     {
+        var parameters = new DialogParameters<AddFieldDialog> { { d => d.ExistingNames, _fields.Select(f => f.Name).ToList() } };
         var dialogRef = await DialogService.ShowAsync<AddFieldDialog>(
-            "Add Field", new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+            "Add Field", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         var result = await dialogRef.Result;
         if (result is { Canceled: false, Data: TemplateFieldModel field })
         {

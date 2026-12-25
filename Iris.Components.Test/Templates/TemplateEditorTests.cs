@@ -97,6 +97,20 @@ public class TemplateEditorTests : IrisTestContext
         cut.Find("pre").TextContent.Should().Contain($"\"n\": {expected}\n".TrimEnd());
     }
 
+    [Fact(DisplayName = "Add Field refuses the name of a field the template has")]
+    public async Task Add_field_knows_the_existing_names()
+    {
+        var dialogs = Render<MudDialogProvider>();
+        var cut = Render<TemplateEditor>(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
+
+        var opened = cut.FindAll("button").Single(b => b.TextContent.Contains("Add Field")).ClickAsync(new());
+        await dialogs.Find("input").InputAsync(new() { Value = "a" });
+
+        dialogs.Find("button.mud-button-filled").HasAttribute("disabled").Should().BeTrue();
+        await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").ClickAsync(new());
+        await opened;
+    }
+
     [Fact(DisplayName = "A loaded boolean is edited as a checkbox")]
     public async Task Loaded_boolean_is_a_checkbox()
     {
