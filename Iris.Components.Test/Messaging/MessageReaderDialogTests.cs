@@ -152,6 +152,24 @@ public class MessageReaderDialogTests : IrisTestContext
             .Which.Message.Should().StartWith("1 of 2 messages");
     }
 
+    [Fact(DisplayName = "A received message shows its properties as well as its headers", Timeout = 15000)]
+    public async Task Properties_are_shown()
+    {
+        _settings.RequireConfirmationOnDestructiveRead = false;
+        _messages.ReceiveMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new Success<IReadOnlyList<ReceivedMessageDto>>(
+            [
+                new() { Body = "x", Headers = new() { ["SenderId"] = "me" }, Properties = new() { ["tenant"] = "acme" }, CorrelationId = "corr-1", ContentType = "text/plain" },
+            ]));
+
+        var provider = await ShowReaderAsync();
+        await ButtonSaying(provider, "Receive").ClickAsync(new());
+        await provider.Find(".mud-expand-panel-header").ClickAsync(new());
+        await provider.FindAll(".mud-link").Single(t => t.TextContent.Contains("Properties")).ClickAsync(new());
+
+        provider.Markup.Should().Contain("tenant").And.Contain("acme").And.Contain("corr-1").And.Contain("text/plain");
+    }
+
     [Fact(DisplayName = "What the prompt named is what is read, whatever changes while it is looked up", Timeout = 15000)]
     public async Task The_prompt_and_the_read_agree()
     {
