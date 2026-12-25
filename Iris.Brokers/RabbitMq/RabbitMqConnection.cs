@@ -136,11 +136,16 @@ namespace Iris.Brokers.RabbitMQ
                 new PublishInfo(routingKey, message.Json, Properties: properties));
 
             // The broker accepts a message no queue is bound for, and drops it.
-            if (!result.Routed)
+            if (!result.Routed && !await DelaysMessagesAsync(exchange))
                 throw new InvalidOperationException(exchange == DefaultExchange
                     ? $"There is no queue named '{routingKey}'."
                     : $"No queue on exchange '{exchange}' takes messages with the routing key '{routingKey}', so RabbitMQ dropped it.");
         }
+
+        // The delayed-message plugin reports a message it holds back as unrouted.
+        private async Task<bool> DelaysMessagesAsync(string exchange) =>
+            exchange != DefaultExchange
+            && (await _client.GetExchangeAsync(_vhostRef, exchange)).Type == "x-delayed-message";
 
         // AMQP has no timestamp header type the management API will accept from JSON, so
         // timestamps stay ISO 8601 strings; numbers and booleans become native JSON values.
@@ -225,12 +230,19 @@ namespace Iris.Brokers.RabbitMQ
                         + "They go to the default exchange, and no dead-letter routing key names a queue.");
             }
 
-            var bindings = (await _client.GetBindingsWithSourceAsync(_vhostRef, dlxName, cancellationToken))
+            var allBindings = await _client.GetBindingsWithSourceAsync(_vhostRef, dlxName, cancellationToken);
+            var bindings = allBindings
                 .Where(b => string.Equals(b.DestinationType, "queue", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             if (bindings.Count == 0)
-                return null;
+            {
+                return allBindings.Count == 0
+                    ? null
+                    : throw new InvalidOperationException(
+                        $"Iris cannot tell which queue holds the dead letters of '{sourceQueueName}'. Its dead-letter exchange "
+                        + $"'{dlxName}' passes them on to: {string.Join(", ", allBindings.Select(b => b.Destination))}.");
+            }
 
             var exchange = await _client.GetExchangeAsync(
                 _vhostRef, dlxName, cancellationToken: cancellationToken);

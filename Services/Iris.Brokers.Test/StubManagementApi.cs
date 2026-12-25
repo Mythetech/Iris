@@ -54,12 +54,20 @@ public sealed class StubManagementApi : HttpMessageHandler
         return this;
     }
 
-    private static object Binding(string source, string queue, string key) => new
+    public StubManagementApi ExchangeToExchange(string name, string destination)
+    {
+        Exchange(name, "fanout");
+        _responses[$"/api/exchanges/%2F/{name}/bindings/source"] = new[] { Binding(name, destination, "", "exchange") };
+
+        return this;
+    }
+
+    private static object Binding(string source, string destination, string key, string type = "queue") => new
     {
         source,
         vhost = "/",
-        destination = queue,
-        destination_type = "queue",
+        destination,
+        destination_type = type,
         routing_key = key,
         arguments = new { },
         properties_key = key,

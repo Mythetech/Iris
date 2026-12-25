@@ -222,4 +222,13 @@ public class RabbitMqDeadLetterTests
 
         (await Connection().FindDeadLetterQueueAsync(Payments, TestContext.Current.CancellationToken)).Should().BeNull();
     }
+
+    [Fact(DisplayName = "Dead letters that go on to another exchange are not reported as having nowhere to go")]
+    public async Task Chained_exchange_is_refused()
+    {
+        _broker.Queue("payments", "dlx", "p").ExchangeToExchange("dlx", "dlx.all");
+
+        (await ((Func<Task>)ReceiveAsync).Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain("dlx.all");
+    }
 }

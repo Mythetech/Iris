@@ -21,6 +21,7 @@ public class RabbitMqPublishTests
     public async Task Unrouted_message_fails(string type)
     {
         _broker.Routed = false;
+        _broker.Exchange("orders", "direct");
 
         (await ((Func<Task>)(() => SendAsync(type))).Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain("'orders'");
@@ -30,4 +31,13 @@ public class RabbitMqPublishTests
     [InlineData("Queue")]
     [InlineData("Exchange")]
     public async Task Routed_message_is_sent(string type) => await SendAsync(type);
+
+    [Fact(DisplayName = "A delayed-message exchange reports a message it will deliver later as unrouted")]
+    public async Task Delayed_message_is_sent()
+    {
+        _broker.Routed = false;
+        _broker.Exchange("orders", "x-delayed-message");
+
+        await SendAsync("Exchange");
+    }
 }

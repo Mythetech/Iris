@@ -60,7 +60,7 @@ public class RabbitMqConnectorTests
         var connect = () => ConnectAsync(address);
 
         (await connect.Should().ThrowAsync<InvalidConnectionException>())
-            .Which.Message.Should().Contain("management API");
+            .Which.Message.Should().Contain("management API").And.NotContain("password");
         await answered;
     }
 
