@@ -16,6 +16,10 @@
     </Actions>
 </IrisPageHeader>
 
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Iris can run code from a package when you upload it and each time Iris starts. Only upload packages you trust.
+</MudText>
+
 <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="overflow-y-auto iris-page-scroll">
 <PackageTreeView 
     Assemblies="@Assemblies" 
@@ -91,7 +95,9 @@
 
             // Assemblies is only assigned in OnInitializedAsync, so an upload that
             // finished before the initial load threw on a null list.
-            (Assemblies ??= []).Add(result.Value);
+            Assemblies ??= [];
+            Assemblies.RemoveAll(a => a.Name == result.Value.Name);
+            Assemblies.Add(result.Value);
 
             StateHasChanged();
         }

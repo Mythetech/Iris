@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 using FluentAssertions;
 using Iris.Components.PackageManagement;
 using Iris.Components.Templates;
@@ -95,6 +96,115 @@ public class TemplateEditorTests : IrisTestContext
         await cut.FindComponent<TemplateField>().Find(".mud-input-slot").ChangeAsync(new() { Value = typed });
 
         cut.Find("pre").TextContent.Should().Contain($"\"n\": {expected}\n".TrimEnd());
+    }
+
+    private BunitNavigationManager Navigation => Services.GetRequiredService<BunitNavigationManager>();
+
+    private async Task<(IRenderedComponent<TemplateEditor> Editor, IRenderedComponent<MudDialogProvider> Dialogs)> OpenFirstAsync(bool edit)
+    {
+        var dialogs = Render<MudDialogProvider>();
+        Navigation.NavigateTo($"/Templates/{_first.TemplateId}");
+        var cut = Render<TemplateEditor>(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
+        if (edit)
+            await cut.FindComponent<TemplateField>().Find(".mud-input-slot").ChangeAsync(new() { Value = "changed" });
+        return (cut, dialogs);
+    }
+
+    // A navigation settles after the dialog closes and renders nothing here, so WaitForAssertion can't see it.
+    private async Task<NavigationHistory> SettledNavigationAsync(int number)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (Navigation.History.Count < number)
+            await Task.Delay(10, timeout.Token);
+        return Navigation.History.First();
+    }
+
+    private static string? OpenDialogId(IRenderedComponent<MudDialogProvider> dialogs) =>
+        dialogs.FindAll(".mud-dialog").Should().ContainSingle().Which.ParentElement!.Id;
+
+    private static Task AnswerAsync(IRenderedComponent<MudDialogProvider> dialogs, string answer) =>
+        dialogs.FindAll("button").Single(b => b.TextContent.Trim() == answer).ClickAsync(new());
+
+    [Fact(DisplayName = "Discarding unsaved edits leaves the template")]
+    public async Task Discarding_edits_leaves()
+    {
+        var (cut, dialogs) = await OpenFirstAsync(edit: true);
+
+        await cut.InvokeAsync(() => Navigation.NavigateTo($"/Templates/{_second.TemplateId}"));
+        dialogs.WaitForAssertion(() => OpenDialogId(dialogs));
+        Navigation.History.Should().ContainSingle("the question has not been answered");
+        await AnswerAsync(dialogs, "Discard");
+
+        var left = await SettledNavigationAsync(2);
+        left.Uri.Should().EndWith(_second.TemplateId.ToString());
+        left.State.Should().Be(NavigationState.Succeeded);
+    }
+
+    [Fact(DisplayName = "Cancelling keeps the template and its unsaved edits open")]
+    public async Task Cancelling_stays()
+    {
+        var (cut, dialogs) = await OpenFirstAsync(edit: true);
+
+        await cut.InvokeAsync(() => Navigation.NavigateTo($"/Templates/{_second.TemplateId}"));
+        dialogs.WaitForAssertion(() => OpenDialogId(dialogs));
+        await AnswerAsync(dialogs, "Cancel");
+
+        (await SettledNavigationAsync(2)).State.Should().Be(NavigationState.Prevented);
+        cut.Find("pre").TextContent.Should().Contain("changed");
+    }
+
+    [Fact(DisplayName = "Leaving a template without edits doesn't ask")]
+    public async Task Leaving_without_edits_just_leaves()
+    {
+        var (cut, dialogs) = await OpenFirstAsync(edit: false);
+
+        await cut.InvokeAsync(() => Navigation.NavigateTo($"/Templates/{_second.TemplateId}"));
+
+        Navigation.Uri.Should().EndWith(_second.TemplateId.ToString());
+        dialogs.FindAll("button").Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "Saving leaves the editor without asking")]
+    public async Task Saving_does_not_ask()
+    {
+        var (cut, dialogs) = await OpenFirstAsync(edit: true);
+
+        await SaveAsync(cut);
+
+        Navigation.Uri.Should().EndWith("/Templates");
+        dialogs.FindAll("button").Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "A second navigation while the question is open replaces the question")]
+    public async Task Second_navigation_asks_once()
+    {
+        var (cut, dialogs) = await OpenFirstAsync(edit: true);
+
+
+        await cut.InvokeAsync(() => Navigation.NavigateTo($"/Templates/{_second.TemplateId}"));
+        string? first = null;
+        dialogs.WaitForAssertion(() => first = OpenDialogId(dialogs));
+        await cut.InvokeAsync(() => Navigation.NavigateTo("/History"));
+        dialogs.WaitForAssertion(() => OpenDialogId(dialogs).Should().NotBe(first));
+        await AnswerAsync(dialogs, "Discard");
+
+        var left = await SettledNavigationAsync(3);
+        left.Uri.Should().EndWith("/History");
+        left.State.Should().Be(NavigationState.Succeeded);
+    }
+
+    [Fact(DisplayName = "Add Field refuses the name of a field the template has")]
+    public async Task Add_field_knows_the_existing_names()
+    {
+        var dialogs = Render<MudDialogProvider>();
+        var cut = Render<TemplateEditor>(p => p.Add(c => c.TemplateIdParam, _first.TemplateId.ToString()));
+
+        var opened = cut.FindAll("button").Single(b => b.TextContent.Contains("Add Field")).ClickAsync(new());
+        await dialogs.Find("input").InputAsync(new() { Value = "a" });
+
+        dialogs.Find("button.mud-button-filled").HasAttribute("disabled").Should().BeTrue();
+        await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").ClickAsync(new());
+        await opened;
     }
 
     [Fact(DisplayName = "A loaded boolean is edited as a checkbox")]

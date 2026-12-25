@@ -99,6 +99,33 @@ public class ImportedTypeJsonTests
         TemplateFunctions.GetCompatibleFunctions(mapped.TypeName).Should().ContainKey(function);
     }
 
+    public class Attachment
+    {
+        public byte[] Content { get; set; } = [];
+        public List<byte> Codes { get; set; } = [];
+    }
+
+    [Fact(DisplayName = "A byte array is one base64 text field, as JSON serializers write it")]
+    public void Byte_array_is_text()
+    {
+        var fields = Import<Attachment>();
+        Field(fields, "Content").Value = "SGVsbG8=";
+        Field(fields, "Codes").TryAddItem("7").Should().BeTrue();
+
+        var attachment = JsonSerializer.Deserialize<Attachment>(TemplateFieldModel.ToJson(fields))!;
+
+        attachment.Content.Should().Equal("Hello"u8.ToArray());
+        attachment.Codes.Should().Equal(7);
+    }
+
+    [Fact(DisplayName = "A sample of a type with a byte array deserializes into that type")]
+    public void Byte_array_sample_deserializes()
+    {
+        var sample = new SampleJsonGenerator().GenerateSample(typeof(Attachment).ToContract());
+
+        JsonSerializer.Deserialize<Attachment>(sample)!.Content.Should().NotBeEmpty();
+    }
+
     public class Flags
     {
         public bool Paid { get; set; } = true;

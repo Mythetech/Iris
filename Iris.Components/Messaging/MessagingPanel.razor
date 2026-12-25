@@ -198,11 +198,8 @@
                 IsolateFromMessageState = true,
             });
 
-            var message = result.Error
-                ? string.IsNullOrWhiteSpace(result.Message) ? "Send failed" : result.Message
-                : "Message sent";
-
-            Snackbar.Add(message, result.Error ? Severity.Error : Severity.Success);
+            var (message, severity) = result.ToNotification();
+            Snackbar.Add(message, severity);
         }
         finally
         {

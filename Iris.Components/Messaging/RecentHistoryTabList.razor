@@ -98,10 +98,8 @@
     {
         var result = await MessageService.SendMessageAsync(history.ToMessage(MessageState.SendIrisHeader));
 
-        if (result.Error)
-            Snackbar.AddIrisNotification(result.Message, Severity.Error);
-        else
-            Snackbar.AddIrisNotification("Message sent", Severity.Success);
+        var (message, severity) = result.ToNotification();
+        Snackbar.AddIrisNotification(message, severity);
     }
 
     public override string Name { get; set; } = "Recent";

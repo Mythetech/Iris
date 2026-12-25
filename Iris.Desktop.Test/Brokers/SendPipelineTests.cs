@@ -304,6 +304,41 @@ public class SendPipelineTests
         connection.Sent!.Headers.Should().Contain(new KeyValuePair<string, string>("tenant", "contoso"));
     }
 
+    [Theory(DisplayName = "A send to a broker without headers says that the user's headers were left out")]
+    [InlineData("tenant", true)]
+    [InlineData("iris-key", false)]
+    [InlineData(null, false)]
+    public async Task Dropped_headers_are_reported(string? header, bool reported)
+    {
+        using var harness = new ConnectionManagerHarness(sendIrisHeader: true);
+        var connection = harness.AtItsAddress(new RecordingConnection());
+
+        var message = AMessage(connection.Address);
+        if (header is not null)
+            message.Headers = new Dictionary<string, string> { [header] = "contoso" };
+
+        var result = await harness.Manager.SendMessageAsync(message);
+
+        result.Should().BeOfType<Success<bool>>().Which.Message.Should().Be(
+            reported ? "Message sent without its headers, because this connection can't carry them." : "");
+        harness.Published<MessageSent>().Should().ContainSingle().Which.Headers.Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "A send to a broker with headers reports nothing left out")]
+    public async Task Carried_headers_are_not_reported()
+    {
+        using var harness = new ConnectionManagerHarness();
+        var connection = harness.AtItsAddress(new HeaderCarryingConnection());
+
+        var message = AMessage(connection.Address);
+        message.Headers = new Dictionary<string, string> { ["tenant"] = "contoso" };
+
+        var result = await harness.Manager.SendMessageAsync(message);
+
+        result.Message.Should().BeEmpty();
+        harness.Published<MessageSent>().Should().ContainSingle().Which.Headers.Should().ContainKey("tenant");
+    }
+
     [Fact(DisplayName = "A header name the transport rejects fails locally rather than at the broker")]
     public async Task Invalid_user_header_fails_locally()
     {

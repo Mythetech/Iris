@@ -7,6 +7,7 @@
                       Label="Field Name"
                       Required="true"
                       RequiredError="Field name is required"
+                      Validation="@(new Func<string, string?>(ValidateName))"
                       Immediate="true" />
         <MudSelect @bind-Value="_selectedType" Label="Type" Class="mt-4">
             <MudSelectItem Value="@("string")">string</MudSelectItem>
@@ -31,10 +32,16 @@
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
 
+    /// <summary>Names the template already uses. JSON keeps only one value per name.</summary>
+    [Parameter] public IReadOnlyList<string> ExistingNames { get; set; } = [];
+
     private string _fieldName = "";
     private string _selectedType = "string";
 
-    private bool IsValid => !string.IsNullOrWhiteSpace(_fieldName) && !string.IsNullOrWhiteSpace(_selectedType);
+    private bool IsValid => !string.IsNullOrWhiteSpace(_fieldName) && ValidateName(_fieldName) is null && !string.IsNullOrWhiteSpace(_selectedType);
+
+    private string? ValidateName(string name) =>
+        ExistingNames.Contains(name) ? "The template already has a field with this name" : null;
 
     private void Cancel() => MudDialog.Cancel();
 

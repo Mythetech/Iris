@@ -83,6 +83,7 @@ public partial class TemplateFieldModel
         "Single" => "float",
         "Double" => "double",
         "Decimal" => "decimal",
+        "Byte[]" => "byte[]",
         _ => typeName
     };
 

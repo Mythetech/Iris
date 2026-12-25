@@ -62,6 +62,11 @@ public class LocalPackageService : IPackageService, IDisposable
 
         if (result is Success<AssemblyData> success)
         {
+            // A copy saved from another path would be loaded again at the next launch.
+            foreach (var replaced in _packageRepository.GetAll().Where(p =>
+                         p.FilePath != filePath && SimpleName(p.AssemblyName) == success.Value.Name))
+                _packageRepository.DeleteById(replaced.Id);
+
             _packageRepository.Save(new SavedPackage
             {
                 FilePath = filePath,
@@ -117,8 +122,8 @@ public class LocalPackageService : IPackageService, IDisposable
             return new Failure<AssemblyData>(DescribeMappingFailure(e));
         }
 
-        // Unload existing assembly with same FullName (reload support)
-        var existing = _assemblies.FirstOrDefault(la => la.Assembly.FullName == loaded.Assembly.FullName);
+        // By simple name, because a rebuild often changes the version.
+        var existing = _assemblies.FirstOrDefault(la => la.Assembly.GetName().Name == loaded.Assembly.GetName().Name);
         if (existing != null)
         {
             _assemblies.Remove(existing);
@@ -132,6 +137,8 @@ public class LocalPackageService : IPackageService, IDisposable
 
         return new Success<AssemblyData>(contract);
     }
+
+    private static string SimpleName(string fullName) => fullName.Split(',')[0];
 
     /// <summary>
     /// Names the assembly that is actually missing where the runtime knows it, because

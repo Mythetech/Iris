@@ -47,6 +47,7 @@ public class SampleJsonGenerator : ISampleJsonGenerator
             "Byte" or "SByte" or "Int16" or "UInt16" or "Int32" or "UInt32" or "Int64" or "UInt64" => JsonValue.Create(1),
             "Single" or "Double" or "Decimal" => JsonValue.Create(1.0),
             "Char" => JsonValue.Create("A"),
+            "Byte[]" => JsonValue.Create(Convert.ToBase64String("sample"u8)),
             _ => JsonValue.Create("sample-string")
         };
     }

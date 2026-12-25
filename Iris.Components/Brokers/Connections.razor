@@ -12,7 +12,7 @@
 </IrisPageHeader>
 
 <MudStack>
-    @if (Providers.Count < 1)
+    @if (Providers.Count < 1 && Unavailable.Count < 1)
     {
         <MudStack Class="w-100" Justify="Justify.Center" AlignItems="AlignItems.Center" Style="@($"height:300px;")">
             <MudIcon Size="MudBlazor.Size.Large" Icon="@IrisIcons.NoConnections"/>
@@ -29,6 +29,12 @@
                 <ConnectionCard Provider="@provider" OnDelete="DeleteConnectionAsync" />
             </MudItem>
         }
+        @foreach (var provider in Unavailable)
+        {
+            <MudItem @key="provider.Address" xs="6" sm="4" lg="4" xl="3">
+                <ConnectionCard Provider="@provider" Unavailable="true" OnDelete="DeleteConnectionAsync" />
+            </MudItem>
+        }
         </MudGrid>
     }
 </MudStack>
@@ -41,14 +47,22 @@
 
     private List<Provider> Providers { get; set; } = new();
 
+    private List<Provider> Unavailable { get; set; } = new();
+
     private List<SupportedProvider> SupportedProviders { get; set; } = new();
     
     protected override async Task OnInitializedAsync()
     {
-        Providers = await BrokerService.GetProvidersAsync();
+        await LoadConnectionsAsync();
         SupportedProviders = await BrokerService.GetSupportedProvidersAsync();
 
         await base.OnInitializedAsync();
+    }
+
+    private async Task LoadConnectionsAsync()
+    {
+        Providers = await BrokerService.GetProvidersAsync();
+        Unavailable = await BrokerService.GetUnavailableConnectionsAsync();
     }
 
     protected async Task AddConnectionAsync()
@@ -89,7 +103,7 @@
 
         await BrokerService.RefreshDataAsync();
 
-        Providers = await BrokerService.GetProvidersAsync();
+        await LoadConnectionsAsync();
 
         StateHasChanged();
         
@@ -103,7 +117,7 @@
 
         await BrokerService.RefreshDataAsync();
 
-        Providers = await BrokerService.GetProvidersAsync();
+        await LoadConnectionsAsync();
 
         StateHasChanged();
         

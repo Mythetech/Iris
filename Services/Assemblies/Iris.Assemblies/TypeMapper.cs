@@ -15,7 +15,9 @@ public static class TypeMapper
         typeof(long), typeof(ulong),
         typeof(float), typeof(double), typeof(decimal),
         typeof(Guid),
-        typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan)
+        typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan),
+        // JSON serializers write it as one base64 string.
+        typeof(byte[])
     };
 
     public static TypeData ToContract(this Type t, int maxDepth = 3)

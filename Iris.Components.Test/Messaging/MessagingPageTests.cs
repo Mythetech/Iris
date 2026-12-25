@@ -104,6 +104,30 @@ public class MessagingPageTests : IrisTestContext
     public void Ambiguous_link_selects_nothing() =>
         Selected(Open("?Endpoint=orders")).Should().BeNull();
 
+    public static TheoryData<Result<bool>, string, Severity> Results => new()
+    {
+        { new Success<bool>(true), "Message sent", Severity.Success },
+        { new Success<bool>(true, "Sent without its headers."), "Sent without its headers.", Severity.Warning },
+        { new Failure<bool>("Connection not found."), "Connection not found.", Severity.Error },
+    };
+
+    [Theory(DisplayName = "The result of a send is shown with its message")]
+    [MemberData(nameof(Results), DisableDiscoveryEnumeration = true)]
+    public async Task Send_result_is_shown(Result<bool> result, string message, Severity severity)
+    {
+        _orchestrator.SendAsync(Arg.Any<SendContext>(), Arg.Do<IProgress<Result<bool>>?>(p => p!.Report(result)), Arg.Any<CancellationToken>())
+            .Returns(result);
+        var cut = Open("?Endpoint=billing");
+        await ConnectToAsync(cut, Production);
+        var button = cut.FindComponents<IrisLoadingButton>().Single(b => b.Instance.LoadingText == "Sending");
+        var host = Render<MudSnackbarProvider>();
+
+        await cut.InvokeAsync(() => button.Instance.OnClick.InvokeAsync());
+
+        host.WaitForAssertion(() => host.Markup.Should().Contain(message));
+        Services.GetRequiredService<ISnackbar>().ShownSnackbars.Should().ContainSingle().Which.Severity.Should().Be(severity);
+    }
+
     [Fact(DisplayName = "The Send button comes back when a send throws")]
     public async Task Failed_send_releases_the_button()
     {
