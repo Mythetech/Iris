@@ -3,6 +3,7 @@ using FluentAssertions;
 using Iris.Components.Brokers;
 using Iris.Components.Messaging;
 using Iris.Components.PackageManagement;
+using Iris.Components.Shared;
 using Iris.Components.Templates;
 using Iris.Components.Theme;
 using Iris.Contracts.Assemblies;
@@ -102,4 +103,19 @@ public class MessagingPageTests : IrisTestContext
     [Fact(DisplayName = "A link that fits endpoints on several connections selects none of them")]
     public void Ambiguous_link_selects_nothing() =>
         Selected(Open("?Endpoint=orders")).Should().BeNull();
+
+    [Fact(DisplayName = "The Send button comes back when a send throws")]
+    public async Task Failed_send_releases_the_button()
+    {
+        _orchestrator.SendAsync(Arg.Any<SendContext>(), Arg.Any<IProgress<Result<bool>>?>(), Arg.Any<CancellationToken>())
+            .Returns<Result<bool>>(_ => throw new InvalidOperationException());
+        var cut = Open("?Endpoint=billing");
+        await ConnectToAsync(cut, Production);
+        var button = cut.FindComponents<IrisLoadingButton>().Single(b => b.Instance.LoadingText == "Sending");
+
+        var send = () => cut.InvokeAsync(() => button.Instance.OnClick.InvokeAsync());
+
+        await send.Should().ThrowAsync<InvalidOperationException>();
+        button.Instance.Loading.Should().BeFalse();
+    }
 }
