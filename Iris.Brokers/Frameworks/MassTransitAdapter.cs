@@ -55,10 +55,12 @@ namespace Iris.Brokers.Frameworks
 
             string json = request.Json;
             string messageType = request.MessageFullyQualifiedName ?? request.MessageType;
+            bool isEndpointName = messageType == request.MessageType
+                && string.IsNullOrWhiteSpace(request.Properties.GetValueOrDefault(FrameworkInputs.TypeName));
 
             var envelope = new IrisMessageEnvelope(
                 JsonSerializer.Deserialize<dynamic>(json ?? "") ?? "",
-                ToMessageUrn(messageType == request.MessageType ? RestoreNestedType(messageType) : messageType));
+                ToMessageUrn(isEndpointName ? RestoreNestedType(messageType) : messageType));
 
             return JsonSerializer.Serialize(envelope);
         }

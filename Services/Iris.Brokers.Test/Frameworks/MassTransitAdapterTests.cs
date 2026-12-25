@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Iris.Brokers.Frameworks;
 using Iris.Brokers.Models;
+using Iris.Contracts.Messaging.Frameworks;
 using Xunit;
 
 namespace Iris.Brokers.Test.Frameworks;
@@ -123,5 +124,15 @@ public class MassTransitAdapterTests
             MessageRequest.Create("orders", "{}", false, "MyApp.Messages:Orders-Placed"));
 
         MessageTypesOf(body).Should().Equal("urn:message:MyApp.Messages:Orders-Placed");
+    }
+
+    [Fact(DisplayName = "A type name typed in the same as the endpoint is not rewritten")]
+    public void Explicit_type_name_equal_to_the_endpoint_keeps_its_dash()
+    {
+        var request = MessageRequest.Create("orders:created-v1", "{}", false, "orders:created-v1",
+            properties: new() { [FrameworkInputs.TypeName] = "orders:created-v1" });
+
+        MessageTypesOf(new MassTransitAdapter().CreateWrappedMessage(request))
+            .Should().Equal("urn:message:orders:created-v1");
     }
 }
