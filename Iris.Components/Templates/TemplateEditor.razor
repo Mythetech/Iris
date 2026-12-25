@@ -88,21 +88,45 @@
     private string _jsonPreview = "{\n\n}";
     private TypeData? _importedType;
     private Iris.Contracts.Templates.Models.Template? _existingTemplate;
+    private bool _initialized;
+    private string? _loadedIdParam;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        if (TemplateIdParam is not null && TemplateIdParam != "new" && Guid.TryParse(TemplateIdParam, out var id))
-        {
-            var templates = await TemplatesState.GetTemplatesAsync();
-            _existingTemplate = templates.FirstOrDefault(t => t.TemplateId == id);
+        var idParam = TemplateIdParam;
+        if (_initialized && idParam == _loadedIdParam)
+            return;
 
-            if (_existingTemplate != null)
-            {
-                _templateName = _existingTemplate.Name;
-                _fields = TemplateFieldModel.FromJson(_existingTemplate.Json);
-                UpdateJsonPreview();
-            }
+        _initialized = true;
+        _loadedIdParam = idParam;
+        Reset();
+
+        if (!Guid.TryParse(idParam, out var id))
+            return;
+
+        var templates = await TemplatesState.GetTemplatesAsync();
+
+        // The page may have moved to another template while this one loaded.
+        if (idParam != _loadedIdParam)
+            return;
+
+        _existingTemplate = templates.FirstOrDefault(t => t.TemplateId == id);
+
+        if (_existingTemplate != null)
+        {
+            _templateName = _existingTemplate.Name;
+            _fields = TemplateFieldModel.FromJson(_existingTemplate.Json);
+            UpdateJsonPreview();
         }
+    }
+
+    private void Reset()
+    {
+        _existingTemplate = null;
+        _importedType = null;
+        _templateName = "Untitled";
+        _fields = [];
+        _jsonPreview = "{\n\n}";
     }
 
     private async Task ImportType()
